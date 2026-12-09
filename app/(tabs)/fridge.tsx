@@ -1,5 +1,5 @@
 import { STORAGE_KEYS } from "@/constants/storage";
-import { isForbidden } from "@/src/lib/api";
+import { ApiError, isForbidden } from "@/src/lib/api";
 import { ingredientMatches, normalizeIngredientName, sameIngredient } from "@/src/lib/ingredientName";
 import useRequireAuth from "@/src/hooks/useRequireAuth";
 import {
@@ -224,19 +224,29 @@ const LOCAL_STAPLES: SuggestedIngredient[] = [
   { id: null, name: "Origan", category: "Épices & herbes", emoji: "🌿" },
 ];
 
-/* ─── Ancien fonctionnement (désactivé) ─────────────────────────────────────
- * Les ingrédients de base étaient ajoutés aux suggestions et stockés en local.
- * Désormais tout vient de la base de données (API) ; LOCAL_STAPLES ne sert plus
- * que de référence pour deviner la catégorie et l'émoji (voir matchStaple).
- *
- * function mergeWithLocalStaples(items: SuggestedIngredient[]): SuggestedIngredient[] {
- *   const names = new Set(items.map((item) => normalizeIngredientName(item.name)));
- *   return [
- *     ...items,
- *     ...LOCAL_STAPLES.filter((item) => !names.has(normalizeIngredientName(item.name))),
- *   ];
- * }
+/**
+ * Ingrédients de base (tomate, oignon, œuf…) : la BDD n'en contient pas toujours.
+ * On les ajoute aux suggestions quand aucun ingrédient équivalent n'existe en base.
  */
+function mergeWithLocalStaples(items: SuggestedIngredient[]): SuggestedIngredient[] {
+  const names = new Set(items.map((item) => normalizeIngredientName(item.name)));
+  return [
+    ...items,
+    ...LOCAL_STAPLES.filter((item) => !names.has(normalizeIngredientName(item.name))),
+  ];
+}
+
+/** Basiques proposés en premier dans « Ajout rapide ». */
+const QUICK_BASICS = ["Tomate", "Oignon", "Œuf", "Pomme de terre", "Pâtes", "Riz", "Carotte", "Ail", "Beurre", "Lait"];
+function quickRank(name: string): number {
+  const i = QUICK_BASICS.findIndex((b) => sameIngredient(b, name));
+  return i === -1 ? QUICK_BASICS.length : i;
+}
+
+/** Identifiant local stable d'un ingrédient hors BDD. */
+function localIdFor(name: string): string {
+  return `local_${normalizeIngredientName(name).replace(/\s+/g, "-") || Date.now()}`;
+}
 
 /**
  * Ingrédient de référence correspondant à un nom de la BDD.
@@ -379,8 +389,8 @@ export default function FridgeScreen() {
       ]);
 
       setUnits(allUnits);
-      // Uniquement les ingrédients de la BDD (plus de fusion avec les ingrédients locaux)
-      setAllSuggestions(available.map(toSuggested));
+      // Ingrédients de la BDD + ingrédients de base absents de la BDD (tomate, oignon…)
+      setAllSuggestions(mergeWithLocalStaples(available.map(toSuggested)));
 
       const storedQtyRaw = await AsyncStorage.getItem(STORAGE_KEYS.frigoIngredients);
       const storedQty: Record<string, { quantity: number; unitId: number | null; step: number; name?: string; category?: string; emoji?: string }> =
@@ -402,29 +412,28 @@ export default function FridgeScreen() {
         };
       });
 
-      // Ancien : produits ajoutés uniquement en local (ids « local_… »). Désactivé :
-      // le frigo affiche désormais seulement ce qui est enregistré en base.
-      // const localItems: Ingredient[] = [];
-      // Object.keys(storedQty).forEach((key) => {
-      //   if (!backendIngredients.find(b => String(b.id) === key) && key.startsWith("local_")) {
-      //     const stored = storedQty[key];
-      //     const unit = allUnits.find((u) => u.id === stored.unitId) || null;
-      //     localItems.push({
-      //       id: key,
-      //       name: stored.name || "Produit",
-      //       category: stored.category || "Autres",
-      //       emoji:
-      //         stored.emoji ||
-      //         LOCAL_STAPLES.find((st) => sameIngredient(st.name, stored.name || ""))?.emoji ||
-      //         "🛒",
-      //       quantity: stored.quantity,
-      //       unit,
-      //       step: stored.step || 1,
-      //     });
-      //   }
-      // });
+      // Produits hors BDD (ids « local_… ») : enregistrés sur l'appareil
+      const localItems: Ingredient[] = [];
+      Object.keys(storedQty).forEach((key) => {
+        if (!key.startsWith("local_")) return;
+        const stored = storedQty[key];
+        if (!stored?.name) return;
+        // Un ingrédient équivalent a été ajouté côté serveur depuis : on garde celui du serveur
+        if (mapped.some((m) => sameIngredient(m.name, stored.name || ""))) return;
+        const unit = allUnits.find((u) => u.id === stored.unitId) || null;
+        localItems.push({
+          id: key,
+          name: stored.name,
+          category: stored.category || matchStaple(stored.name)?.category || "Autres",
+          emoji: stored.emoji || matchStaple(stored.name)?.emoji || "🛒",
+          quantity: stored.quantity ?? 1,
+          unit,
+          step: stored.step || 1,
+        });
+      });
 
-      setIngredients(mapped);
+      const all = [...mapped, ...localItems];
+      setIngredients(all);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur lors du chargement de l'inventaire du frigo");
     } finally {
@@ -453,8 +462,7 @@ export default function FridgeScreen() {
           return;
         }
         const backendResults = results.map(toSuggested);
-        // const combined = mergeWithLocalStaples(backendResults); // ancien : ajout des ingrédients locaux
-        const combined = backendResults;
+        const combined = mergeWithLocalStaples(backendResults);
         setSearchResults(combined.filter((item) => ingredientMatches(item.name, search)));
       } catch (err) {
         if (!isActive) {
@@ -577,14 +585,19 @@ export default function FridgeScreen() {
           return updated;
         });
       } else {
-        // Ancien : let newId = `local_${Date.now()}` → stockage local si absent de la BDD (désactivé)
-        let newId: number;
+        let newId: number | string;
 
         if (targetIngredientId) {
           await addIngredientToFrigo(Number(targetIngredientId), qty, editUnitId ?? undefined);
           newId = Number(targetIngredientId);
         } else {
-          // Ingrédient perso (absent de la liste) : création dans la BDD, puis ajout au frigo
+          // Ingrédient absent de la BDD (basique ou perso) : on tente de le créer en base,
+          // sinon (403 pour un utilisateur normal, route absente…) il est gardé sur l'appareil.
+          const staple = matchStaple(finalName);
+          if (staple) {
+            if (finalCategory === "Autres") finalCategory = staple.category;
+            if (finalEmoji === "🛒") finalEmoji = staple.emoji;
+          }
           try {
             const created = await createIngredient({
               name: finalName,
@@ -597,14 +610,10 @@ export default function FridgeScreen() {
             finalCategory = extractCategory(created);
             setAllSuggestions((prev) => [...prev, toSuggested(created)]);
           } catch (err) {
-            if (isForbidden(err)) {
-              // 403 : la création d'ingrédients est réservée aux administrateurs
-              setModalValidationError(
-                "Cet ingrédient n'existe pas encore dans la base, et seuls les administrateurs peuvent en ajouter. Choisis un ingrédient proche dans la liste ou demande à l'équipe YMeal de l'ajouter.",
-              );
-              return;
+            if (!isForbidden(err) && !(err instanceof ApiError && [404, 405, 400, 422].includes(err.status))) {
+              console.warn("[FRIGO] création BDD impossible, ajout local :", err);
             }
-            throw err;
+            newId = localIdFor(finalName);
           }
         }
 
@@ -655,7 +664,10 @@ export default function FridgeScreen() {
     (s) => !ingredients.find((i) => sameIngredient(i.name, s.name)),
   );
   const QUICK_COUNT = 5;
-  const quickSuggestions = availableToAdd.slice(0, QUICK_COUNT);
+  // Les basiques (tomate, oignon, œuf…) passent en premier
+  const quickSuggestions = [...availableToAdd]
+    .sort((a, b) => quickRank(a.name) - quickRank(b.name))
+    .slice(0, QUICK_COUNT);
 
   const allCategories = Array.from(new Set(availableToAdd.map((s) => s.category || "Autres"))).sort((a, b) =>
     a.localeCompare(b, "fr"),
@@ -763,7 +775,27 @@ export default function FridgeScreen() {
                   <ScrollView keyboardShouldPersistTaps="handled">
                     {filteredResults.length === 0 ? (
                     <Text style={{ padding: 15, color: palette.textFaint }}>Aucun résultat dans la base</Text>
-                    ) : (
+                    ) : null}
+                    {/* Ingrédient non répertorié : ajout libre avec le nom saisi */}
+                    {!filteredResults.some((s) => sameIngredient(s.name, search)) && (
+                      <TouchableOpacity
+                        style={styles.searchItem}
+                        onPress={() => addCustomIngredient(search)}
+                        disabled={syncing}
+                      >
+                        <View style={styles.searchEmoji}>
+                          <Ionicons name="create-outline" size={18} color={palette.primaryDark} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontWeight: "700", color: palette.ink }} numberOfLines={1}>
+                            Ajouter « {search.trim()} »
+                          </Text>
+                          <Text style={{ fontSize: 12, color: palette.textMuted }}>Ingrédient non répertorié</Text>
+                        </View>
+                        <Ionicons name="add-circle-outline" size={26} color={palette.primary} />
+                      </TouchableOpacity>
+                    )}
+                    {filteredResults.length > 0 && (
                         filteredResults.map((s) => (
                             <TouchableOpacity
                                 key={s.id ?? s.name}
@@ -1012,7 +1044,7 @@ export default function FridgeScreen() {
 
               <TouchableOpacity
                 style={styles.customBtn}
-                onPress={() => addCustomIngredient(allFiltered.length === 0 ? allQuery : "")}
+                onPress={() => addCustomIngredient(allQuery)}
               >
                 <View style={styles.customIcon}>
                   <Ionicons name="create-outline" size={18} color={palette.primaryDark} />
@@ -1097,7 +1129,7 @@ export default function FridgeScreen() {
               </View>
                   {editingExistingId === null && editName.trim().length > 0 && !findSuggestion(allSuggestions, editName) && (
                     <Text style={styles.newProductWarning}>
-                      Ingrédient perso : il sera ajouté à la base de données avant d'aller dans ton frigo.
+                      Ingrédient non répertorié : il sera ajouté à ton frigo (et à la base de données si le serveur l'accepte).
                     </Text> )}
               <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
                 {modalValidationError ? <Text style={styles.modalValidationError}>{modalValidationError}</Text> : null}

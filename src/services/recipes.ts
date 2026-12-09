@@ -1,8 +1,8 @@
 import { ApiError, apiRequest } from "@/src/lib/api";
-import { withCuisinePreferences } from "@/src/lib/cuisine-preferences";
-import { applyFavoriteOverrides, setFavoriteState } from "@/src/lib/favoritesStore";
 import { getCsrfToken, getSession } from "./auth";
-import { getUserCuisines } from "./profile";
+import { applyFavoriteOverrides, setFavoriteState } from "@/src/lib/favoritesStore";
+import { rememberAiRecipe } from "@/src/lib/aiRecipes";
+import { findRecipeImage } from "@/src/lib/recipeImage";
 
 const COOKIE_SESSION_TOKEN = "__cookie_session__";
 
@@ -162,24 +162,31 @@ export type TrendingRecipesResult = {
 
 async function getToken(): Promise<{
   token: string | undefined;
+  userId: number | undefined;
 }> {
   const session = await getSession();
   if (!session?.token) throw new Error("Session utilisateur introuvable.");
   const isCookie = session.token === COOKIE_SESSION_TOKEN;
   return {
     token: isCookie ? undefined : session.token,
+    userId: session.user?.id as number | undefined,
   };
+}
+
+function buildHeaders(userId?: number): Record<string, string> {
+  return userId ? { "X-User-Id": String(userId) } : {};
 }
 
 /* ===================== API CALLS ===================== */
 
 export async function getRecipes(): Promise<RecipeFull[]> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const data = await apiRequest<RecipeFull[]>(`/admin/recipes/index?_=${Date.now()}`, {
       method: "GET",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
     console.log(data);
     return data ?? [];
@@ -194,12 +201,13 @@ export async function getRecipes(): Promise<RecipeFull[]> {
 
 export async function getRecipe(recipeId: number): Promise<RecipeFull> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     // _ : évite une réponse mise en cache par le navigateur (état favori périmé)
     const data = await apiRequest<RecipeFull>(`/admin/recipes/${recipeId}?_=${Date.now()}`, {
       method: "GET",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
     return data!;
   } catch (error) {
@@ -218,7 +226,7 @@ export async function searchRecipes(params: {
   frigo?: boolean;
 }): Promise<SearchResult> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
 
     const queryParams = new URLSearchParams();
     if (params.query) queryParams.append("query", params.query);
@@ -232,6 +240,7 @@ export async function searchRecipes(params: {
       method: "GET",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
     return data!;
   } catch (error) {
@@ -245,13 +254,14 @@ export async function searchRecipes(params: {
 
 export async function getTrendingRecipes(): Promise<TrendingRecipesResult> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const data = await apiRequest<TrendingRecipesResult>(
       "/admin/recipes/trending",
       {
         method: "GET",
         token,
         credentials: "include",
+        headers: buildHeaders(userId),
       },
     );
     return data;
@@ -266,13 +276,14 @@ export async function getTrendingRecipes(): Promise<TrendingRecipesResult> {
 
 export async function getRecipeRatingsCount(recipeId: number): Promise<number> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const response = await apiRequest<unknown>(
       `/admin/ratings/recipes/${recipeId}`,
       {
         method: "GET",
         token,
         credentials: "include",
+        headers: buildHeaders(userId),
       },
     );
 
@@ -322,13 +333,14 @@ export async function getRecipeRatingsStats(
   recipeId: number,
 ): Promise<{ count: number; average: number }> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const response = await apiRequest<unknown>(
       `/admin/ratings/recipes/${recipeId}`,
       {
         method: "GET",
         token,
         credentials: "include",
+        headers: buildHeaders(userId),
       },
     );
 
@@ -438,11 +450,12 @@ function normalizeFavoritesPayload(payload: unknown): RecipeMinimal[] {
 
 export async function getFavorites(): Promise<RecipeMinimal[]> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const data = await apiRequest<unknown>(`/admin/recipes/favorites?_=${Date.now()}`, {
       method: "GET",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
     return normalizeFavoritesPayload(data);
   } catch (error) {
@@ -480,12 +493,13 @@ export async function removeFromFavorites(recipeId: number): Promise<void> {
 
 async function addToFavoritesRequest(recipeId: number): Promise<void> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     await apiRequest(`/admin/recipes/${recipeId}/favorite`, {
       method: "POST",
       body: {},
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
   } catch (error) {
     if (error instanceof ApiError && (error.status === 400 || error.status === 409)) return;
@@ -500,11 +514,12 @@ async function addToFavoritesRequest(recipeId: number): Promise<void> {
 /** Retire des favoris. Un 404 signifie « n'était pas en favori » : succès. */
 async function removeFromFavoritesRequest(recipeId: number): Promise<void> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     await apiRequest(`/admin/recipes/${recipeId}/favorite`, {
       method: "DELETE",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
     });
   } catch (error) {
     // 404 / 400 : « n'était pas en favori » → déjà dans l'état voulu
@@ -535,11 +550,12 @@ export async function createRecipe(payload: {
   }>;
 }): Promise<RecipeFull> {
   try {
-    const { token } = await getToken();
+    const { token, userId } = await getToken();
     const data = await apiRequest<RecipeFull>("/admin/recipes/create", {
       method: "POST",
       token,
       credentials: "include",
+      headers: buildHeaders(userId),
       body: payload,
     });
     return data!;
@@ -634,18 +650,31 @@ export async function saveAiRecipe(
   options?: { isPublic?: boolean; dishType?: string },
 ): Promise<RecipeFull> {
   const parsed = parseAiRecipeText(recipeText, options?.dishType);
-  const payload = { ...parsed, is_public: options?.isPublic ?? false };
+  // Une recette générée par l'IA reste toujours privée (option isPublic ignorée).
+  void options?.isPublic;
+  // Image correspondant au nom de la recette (ex. « Poulet curry » → photo de curry)
+  const image = await findRecipeImage(parsed.name).catch(() => undefined);
+  const payload = {
+    ...parsed,
+    is_public: false,
+    is_ai: true,
+    source: "ai",
+    ...(image ? { image } : {}),
+  };
   const data = await apiRequest<{ success: boolean; recipe: RecipeFull }>(
     "/admin/recipes/create",
     {
       method: "POST",
-      ...(await getToken().then(({ token }) => ({
+      ...(await getToken().then(({ token, userId }) => ({
         token,
         credentials: "include" as const,
+        headers: buildHeaders(userId),
       }))),
       body: payload,
     },
   );
+
+  if (data?.recipe?.id) await rememberAiRecipe(data.recipe.id);
 
   try {
     await addToFavorites(data.recipe.id);
@@ -660,8 +689,7 @@ export async function generateAiRecipe(
   payload: RecipePredictionRequest,
 ): Promise<RecipePredictionResponse> {
   try {
-    const { token } = await getToken();
-    const cuisines = await getUserCuisines();
+    const { token, userId } = await getToken();
 
     // Récupération du jeton CSRF
     const csrfToken = await getCsrfToken();
@@ -673,9 +701,10 @@ export async function generateAiRecipe(
         token,
         credentials: "include",
         headers: {
+          ...buildHeaders(userId),
           "X-CSRF-TOKEN": csrfToken,
         },
-        body: withCuisinePreferences(payload, cuisines.map((item) => item.name)),
+        body: payload,
       },
     );
 
@@ -704,6 +733,8 @@ export type RecipeFormPayload = {
   diet_ids?: number[];
   ingredients?: Array<{ ingredient_id: number; quantity: number; unit?: string }>;
   steps?: string[];
+  slug?: string;
+  is_ai?: boolean;
 };
 
 /**
@@ -712,8 +743,10 @@ export type RecipeFormPayload = {
  * l'utilisateur : /admin/user/{id}/edit). Dès qu'une route répond autre chose
  * que 404 / 405, c'est elle qui est utilisée.
  */
-const UPDATE_ROUTES: Array<{ method: "PATCH" | "PUT"; path: (id: number) => string }> = [
+const UPDATE_ROUTES: Array<{ method: "PATCH" | "PUT" | "POST"; path: (id: number) => string }> = [
   { method: "PATCH", path: (id) => `/admin/recipes/${id}/edit` },
+  { method: "POST", path: (id) => `/admin/recipes/${id}/edit` },
+  { method: "PUT", path: (id) => `/admin/recipes/${id}/edit` },
   { method: "PUT", path: (id) => `/admin/recipes/${id}` },
   { method: "PATCH", path: (id) => `/admin/recipes/${id}` },
 ];
@@ -727,19 +760,17 @@ function isMissingRoute(error: unknown): boolean {
 }
 
 async function authOptions() {
-  const { token } = await getToken();
+  const { token, userId } = await getToken();
   let csrf: string | undefined;
-
   try {
     csrf = await getCsrfToken();
   } catch {
     csrf = undefined;
   }
-  
   return {
     token,
     credentials: "include" as const,
-    headers: { ...(csrf ? { "X-CSRF-TOKEN": csrf } : {}) },
+    headers: { ...buildHeaders(userId), ...(csrf ? { "X-CSRF-TOKEN": csrf } : {}) },
   };
 }
 

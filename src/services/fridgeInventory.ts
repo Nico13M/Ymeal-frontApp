@@ -1,6 +1,6 @@
 /**
- * Inventaire complet du frigo (produits enregistrés en base via l'API).
- * L'ancienne prise en compte des produits stockés en local est commentée.
+ * Inventaire complet du frigo : produits enregistrés en base (API) et produits
+ * hors BDD gardés sur l'appareil (ingrédients de base ou perso, ids « local_… »).
  * Utilisé par le générateur IA pour pré-sélectionner tout le frigo.
  */
 import { STORAGE_KEYS } from "@/constants/storage";
@@ -28,19 +28,17 @@ export async function getFullFridgeInventory(): Promise<FridgeInventoryItem[]> {
     source: "api",
   }));
 
-  // Ancien : ajout des produits stockés uniquement en local (ids « local_… »).
-  // Désactivé : le frigo ne contient plus que des ingrédients de la BDD.
-  // try {
-  //   const stored = rawLocal ? (JSON.parse(rawLocal) as Record<string, StoredEntry>) : {};
-  //   Object.entries(stored).forEach(([key, entry]) => {
-  //     if (!key.startsWith("local_") || !entry?.name) return;
-  //     if ((entry.quantity ?? 1) <= 0) return;
-  //     items.push({ name: entry.name, emoji: entry.emoji || "🛒", source: "local" });
-  //   });
-  // } catch {
-  //   // stockage local illisible : on garde au moins les produits de l'API
-  // }
-  void rawLocal;
+  // Produits hors BDD (ids « local_… ») : ingrédients de base ou perso gardés sur l'appareil
+  try {
+    const stored = rawLocal ? (JSON.parse(rawLocal) as Record<string, StoredEntry>) : {};
+    Object.entries(stored).forEach(([key, entry]) => {
+      if (!key.startsWith("local_") || !entry?.name) return;
+      if ((entry.quantity ?? 1) <= 0) return;
+      items.push({ name: entry.name, emoji: entry.emoji || "🛒", source: "local" });
+    });
+  } catch {
+    // stockage local illisible : on garde au moins les produits de l'API
+  }
 
   // Dédoublonnage tolérant (casse, accents, singulier / pluriel)
   const seen = new Set<string>();

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { RECIPE_IMAGE_FALLBACK, translateDifficulty } from '@/constants/recipePresentation';
+import { translateDifficulty } from '@/constants/recipePresentation';
+import { useRecipeImage } from '@/src/lib/recipeImage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
@@ -95,8 +96,10 @@ export default function RecipeDetailScreen() {
   const [isLoadingFavorite, setIsLoadingFavorite] = useState(false);
   // Nombre de personnes choisi : les quantités, le prix et les valeurs nutritionnelles s'adaptent
   const [servingsCount, setServingsCount] = useState<number | null>(null);
+  // Pas de photo (ex. recette IA) : image correspondant au nom de la recette
+  const coverImage = useRecipeImage(recipe?.name, recipe?.image);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-
+  
   // État pour la notification
   const [notification, setNotification] = useState<{
     message: string;
@@ -204,7 +207,7 @@ export default function RecipeDetailScreen() {
 const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null => {
   if (response.rating && typeof response.rating === 'object') {
     const record = response.rating as Record<string, unknown>;
-
+    
     if (
       typeof record.id === 'number' &&
       typeof record.rating === 'number' &&
@@ -220,21 +223,21 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       return result;
     }
   }
-
+ 
   // Ensuite, essayer l'ancienne logique pour les autres formats
   const candidates = [response, response.data].filter(Boolean) as unknown[];
   for (let idx = 0; idx < candidates.length; idx++) {
     const candidate = candidates[idx];
     if (!candidate || typeof candidate !== 'object') continue;
-
+ 
     const record = candidate as Record<string, unknown>;
     const nestedData = record.data;
-
+ 
     if (nestedData && nestedData !== candidate) {
       const nestedRating = extractMyRating(nestedData as MyRatingApiResponse);
       if (nestedRating) return nestedRating;
     }
-
+ 
     if (
       typeof record.id === 'number' &&
       typeof record.rating === 'number' &&
@@ -249,7 +252,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       };
     }
   }
-
+ 
   return null;
 };
   const formatIngredientUnit = (unit: RecipeFull['nutrition']['ingredients'][number]['unit']): string => {
@@ -264,14 +267,22 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       const COOKIE_SESSION_TOKEN = "__cookie_session__";
       const isCookie = session?.token === COOKIE_SESSION_TOKEN;
       const token = isCookie ? undefined : session?.token;
-
+      const userId = (session?.user as any)?.id as number | undefined;
+  
+      const headers: Record<string, string> = {};
+  
+      if (userId !== undefined) {
+        headers["X-User-Id"] = String(userId);
+      }
+  
       const response = await apiRequest<MyRatingApiResponse>(`/admin/ratings/recipes/${recipeId}/me`, {
         token,
-        credentials: 'include'
+        credentials: 'include',
+        headers
       });
-
+  
       const rating = extractMyRating(response);
-
+  
       if (rating) {
         setUserRating(rating.rating || 0);
         setComment(rating.comment || '');
@@ -286,7 +297,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       setShowCommentForm(true);
     }
   }, [userRating, hasUserRated]);
-
+ 
   const loadAllRatings = async (recipeId: number) => {
   try {
     const response = await apiRequest<RatingsListApiResponse>(`/admin/ratings/recipes/${recipeId}`, {
@@ -308,11 +319,19 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       const COOKIE_SESSION_TOKEN = "__cookie_session__";
       const isCookie = session?.token === COOKIE_SESSION_TOKEN;
       const token = isCookie ? undefined : session?.token;
+      const userId = (session?.user as any)?.id as number | undefined;
+
+      const headers: Record<string, string> = {};
+
+      if (userId !== undefined) {
+        headers["X-User-Id"] = String(userId);
+      }
 
       await apiRequest(`/admin/ratings/delete/${recipe.id}`, {
         method: 'DELETE',
         token,
-        credentials: 'include'
+        credentials: 'include',
+        headers
       });
 
       setUserRating(0);
@@ -320,7 +339,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       setShowCommentForm(false);
       setHasUserRated(false);
       showNotification('Votre notation a été supprimée', 'success');
-
+      
       // Recharger les ratings
       await loadAllRatings(recipe.id);
     } catch (err) {
@@ -379,6 +398,13 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       const COOKIE_SESSION_TOKEN = "__cookie_session__";
       const isCookie = session?.token === COOKIE_SESSION_TOKEN;
       const token = isCookie ? undefined : session?.token;
+      const userId = (session?.user as any)?.id as number | undefined;
+
+      const headers: Record<string, string> = {};
+
+      if (userId) {
+        headers["X-User-Id"] = String(userId);
+      }
 
       const payload: RatingPayload = {
         rating: userRating,
@@ -389,13 +415,14 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
         method: 'POST',
         body: payload,
         token,
-        credentials: 'include'
+        credentials: 'include',
+        headers
       });
 
       showNotification('Votre notation a été enregistrée', 'success');
       setShowCommentForm(false);
       setHasUserRated(true);
-
+      
       // Recharger les ratings
       await loadAllRatings(recipe.id);
     } catch (err) {
@@ -470,7 +497,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
       {/* IMAGE HEADER */}
       <View style={[styles.imageContainer, { paddingTop: topOffset + 60 }]}>
         <Image
-          source={{ uri: recipe.image || RECIPE_IMAGE_FALLBACK }}
+          source={{ uri: coverImage }}
           style={styles.image}
         />
 
@@ -503,7 +530,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
               <View style={styles.badge}>
                 <Ionicons name="wallet-outline" size={14} color="#fff" />
                 <Text style={styles.badgeText}>
-                  {price.estimated ? '≈ ' : ''}{formatEuro(price.perServing)} / pers.
+                  {price.estimated ? '≈ ' : ''}{formatEuro(scaledTotal)} pour {people} pers.
                 </Text>
               </View>
             )}
@@ -552,14 +579,13 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.priceLabel}>
-                  Prix moyen{price.estimated ? ' estimé' : ''}
+                  Prix total{price.estimated ? ' estimé' : ''} · {people} personne{people > 1 ? 's' : ''}
                 </Text>
                 <Text style={styles.priceValue}>
-                  {formatEuro(price.perServing)}
-                  <Text style={styles.priceUnit}> / personne</Text>
+                  {formatEuro(scaledTotal)}
                 </Text>
                 <Text style={styles.priceSub}>
-                  soit {formatEuro(scaledTotal)} pour {people} personne{people > 1 ? 's' : ''}
+                  soit {formatEuro(price.perServing)} par personne
                 </Text>
               </View>
             </View>
@@ -684,6 +710,16 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
               </TouchableOpacity>
             </View>
           </View>
+          {price && (
+            <View style={styles.liveTotal}>
+              <Ionicons name="wallet-outline" size={16} color="#FF7A00" />
+              <Text style={styles.liveTotalText}>
+                Prix total{price.estimated ? ' estimé' : ''} :{' '}
+                <Text style={styles.liveTotalValue}>{formatEuro(scaledTotal)}</Text>
+                {' '}pour {people} personne{people > 1 ? 's' : ''}
+              </Text>
+            </View>
+          )}
           {people !== baseServings && (
             <TouchableOpacity onPress={() => setServingsCount(baseServings)} style={styles.resetServings}>
               <Ionicons name="refresh" size={13} color="#64748B" />
@@ -1004,6 +1040,19 @@ const styles = StyleSheet.create({
   },
 
   resetServingsText: { fontSize: 12.5, color: '#64748B', fontWeight: '600' },
+
+  liveTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFF3E6',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  liveTotalText: { flex: 1, fontSize: 13.5, color: '#1A1A2E', fontWeight: '600' },
+  liveTotalValue: { fontWeight: '900', color: '#FF7A00' },
 
   nutriSub: { fontSize: 13, color: '#64748B', marginTop: -6, marginBottom: 12 },
 
