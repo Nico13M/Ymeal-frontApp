@@ -458,8 +458,18 @@ export default function RecipesScreen() {
   // et on pré-sélectionne chaque produit.
   const [fridgeLoading, setFridgeLoading] = useState(false);
   const [fridgeReloadKey, setFridgeReloadKey] = useState(0);
+  // Produits du frigo actuellement chargés (pour les retirer quand on coupe le mode Frigo)
+  const fridgeItemsRef = useRef<{ name: string }[]>([]);
+  useEffect(() => {
+    fridgeItemsRef.current = fridgeItems;
+  }, [fridgeItems]);
   useEffect(() => {
     if (!useFrigo) {
+      // Mode Frigo désactivé : on retire les produits du frigo, on garde les ingrédients ajoutés à la main
+      const fromFridge = fridgeItemsRef.current;
+      if (fromFridge.length) {
+        setAddedIngredients((prev) => prev.filter((a) => !fromFridge.some((f) => sameIngredient(f.name, a.name))));
+      }
       setFridgeItems([]);
       return;
     }
@@ -475,7 +485,11 @@ export default function RecipesScreen() {
           selected: true,
         }));
         setFridgeItems(items);
-        setAddedIngredients(items.map(({ name, emoji }) => ({ name, emoji })));
+        // Produits du frigo + ingrédients déjà ajoutés à la main (sans doublon)
+        setAddedIngredients((prev) => [
+          ...items.map(({ name, emoji }) => ({ name, emoji })),
+          ...prev.filter((a) => !items.some((f) => sameIngredient(f.name, a.name))),
+        ]);
       } catch (err) {
         console.error("Erreur lors de la récupération du frigo :", err);
       } finally {
@@ -512,7 +526,11 @@ export default function RecipesScreen() {
 
   const setAllFridgeSelection = (selected: boolean) => {
     setFridgeItems((prev) => prev.map((fi) => ({ ...fi, selected })));
-    setAddedIngredients(selected ? fridgeItems.map(({ name, emoji }) => ({ name, emoji })) : []);
+    // On ne touche qu'aux produits du frigo : les ingrédients ajoutés à la main restent
+    setAddedIngredients((prev) => {
+      const manual = prev.filter((a) => !fridgeItems.some((f) => sameIngredient(f.name, a.name)));
+      return selected ? [...fridgeItems.map(({ name, emoji }) => ({ name, emoji })), ...manual] : manual;
+    });
   };
 
   const Selector = ({ label, options, current, setter }: any) => (

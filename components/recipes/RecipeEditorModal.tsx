@@ -2,7 +2,7 @@ import { DIET_OPTIONS, findCatalogItem, unitsForIngredient } from "@/constants/i
 import { brandGradient, palette, radius, shadow } from "@/constants/design";
 import { ingredientMatches, sameIngredient } from "@/src/lib/ingredientName";
 import { notify } from "@/src/lib/notify";
-import { isAiRecipe, loadAiRecipeIds } from "@/src/lib/aiRecipes";
+import { extractPriceLine, isAiRecipe, loadAiRecipeIds, stripPriceLine } from "@/src/lib/aiRecipes";
 import { estimateIngredientCost, formatEuro } from "@/src/lib/recipePrice";
 import { getAvailableIngredients, getUnits, type BackendIngredient, type BackendUnit } from "@/src/services/fridge";
 import { fetchAllDiets, type ReferenceItem } from "@/src/services/profile";
@@ -119,7 +119,14 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
   const [isAi, setIsAi] = useState(false);
   // Recette en édition : ce qu'elle contenait au départ (les anciennes recettes
   // et celles de l'IA n'ont pas toujours d'ingrédients structurés ni d'étapes)
-  const [original, setOriginal] = useState<{ slug?: string; image: string | null; hadIngredients: boolean; hadSteps: boolean } | null>(null);
+  const [original, setOriginal] = useState<{
+    slug?: string;
+    image: string | null;
+    hadIngredients: boolean;
+    hadSteps: boolean;
+    /** ligne « 💰 Prix estimé » masquée dans le formulaire, gardée à l'enregistrement */
+    priceLine: string | null;
+  } | null>(null);
 
   // ── Chargement des référentiels + de la recette en édition ──
   useEffect(() => {
@@ -153,10 +160,11 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
             image: recipe.image ?? null,
             hadIngredients: (recipe.nutrition?.ingredients ?? []).length > 0,
             hadSteps: (recipe.steps ?? []).some((st) => String(st).trim()),
+            priceLine: extractPriceLine(recipe.description),
           });
           setName(recipe.name ?? "");
           setDescription(
-            (recipe.description ?? "")
+            stripPriceLine(recipe.description)
               .replace(/\n*Régimes? : .+$/m, "")
               .replace(/\n*Autres ingrédients :[\s\S]*$/, "")
               .trim(),
@@ -348,6 +356,8 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
     let finalDescription = baseDescription;
     if (freeDiets.length) finalDescription += `${finalDescription ? "\n\n" : ""}Régimes : ${freeDiets.join(", ")}`;
     if (extra) finalDescription += `${finalDescription ? "\n\n" : ""}Autres ingrédients :\n${extra}`;
+    // Prix estimé par l'IA : non affiché, mais conservé (calcul du prix total)
+    if (original?.priceLine) finalDescription += `${finalDescription ? "\n\n" : ""}${original.priceLine}`;
 
     const payload: RecipeFormPayload = {
       name: name.trim(),

@@ -225,22 +225,23 @@ const LOCAL_STAPLES: SuggestedIngredient[] = [
 ];
 
 /**
- * Ingrédients de base (tomate, oignon, œuf…) : la BDD n'en contient pas toujours.
- * On les ajoute aux suggestions quand aucun ingrédient équivalent n'existe en base.
+ * Ingrédients de base (tomate, oignon, œuf…) proposés uniquement dans la fenêtre
+ * « ingrédient perso » : ceux qui n'existent pas déjà en base et que l'on n'a pas
+ * encore dans le frigo, filtrés par le nom saisi.
  */
-function mergeWithLocalStaples(items: SuggestedIngredient[]): SuggestedIngredient[] {
-  const names = new Set(items.map((item) => normalizeIngredientName(item.name)));
-  return [
-    ...items,
-    ...LOCAL_STAPLES.filter((item) => !names.has(normalizeIngredientName(item.name))),
-  ];
-}
-
-/** Basiques proposés en premier dans « Ajout rapide ». */
-const QUICK_BASICS = ["Tomate", "Oignon", "Œuf", "Pomme de terre", "Pâtes", "Riz", "Carotte", "Ail", "Beurre", "Lait"];
-function quickRank(name: string): number {
-  const i = QUICK_BASICS.findIndex((b) => sameIngredient(b, name));
-  return i === -1 ? QUICK_BASICS.length : i;
+function basicSuggestions(
+  typed: string,
+  dbItems: SuggestedIngredient[],
+  inFridge: { name: string }[],
+  max = 8,
+): SuggestedIngredient[] {
+  const q = typed.trim();
+  return LOCAL_STAPLES.filter(
+    (st) =>
+      !dbItems.some((d) => sameIngredient(d.name, st.name)) &&
+      !inFridge.some((f) => sameIngredient(f.name, st.name)) &&
+      (!q || ingredientMatches(st.name, q)),
+  ).slice(0, max);
 }
 
 /** Identifiant local stable d'un ingrédient hors BDD. */
@@ -389,8 +390,8 @@ export default function FridgeScreen() {
       ]);
 
       setUnits(allUnits);
-      // Ingrédients de la BDD + ingrédients de base absents de la BDD (tomate, oignon…)
-      setAllSuggestions(mergeWithLocalStaples(available.map(toSuggested)));
+      // Uniquement les ingrédients de la BDD (les basiques sont proposés dans « ingrédient perso »)
+      setAllSuggestions(available.map(toSuggested));
 
       const storedQtyRaw = await AsyncStorage.getItem(STORAGE_KEYS.frigoIngredients);
       const storedQty: Record<string, { quantity: number; unitId: number | null; step: number; name?: string; category?: string; emoji?: string }> =
@@ -462,7 +463,7 @@ export default function FridgeScreen() {
           return;
         }
         const backendResults = results.map(toSuggested);
-        const combined = mergeWithLocalStaples(backendResults);
+        const combined = backendResults;
         setSearchResults(combined.filter((item) => ingredientMatches(item.name, search)));
       } catch (err) {
         if (!isActive) {
@@ -664,10 +665,17 @@ export default function FridgeScreen() {
     (s) => !ingredients.find((i) => sameIngredient(i.name, s.name)),
   );
   const QUICK_COUNT = 5;
-  // Les basiques (tomate, oignon, œuf…) passent en premier
-  const quickSuggestions = [...availableToAdd]
-    .sort((a, b) => quickRank(a.name) - quickRank(b.name))
-    .slice(0, QUICK_COUNT);
+  const quickSuggestions = availableToAdd.slice(0, QUICK_COUNT);
+
+  // Fenêtre « ingrédient perso » : suggestions d'ingrédients de base
+  const isCustomAdd = editingExistingId === null && (editingIngredient === null || editingIngredient.id === null);
+  const customBasics = isCustomAdd ? basicSuggestions(editName, allSuggestions, ingredients) : [];
+  const pickBasic = (st: SuggestedIngredient) => {
+    setEditingIngredient(st);
+    setEditName(st.name);
+    setEditCategory(st.category);
+    setModalValidationError(null);
+  };
 
   const allCategories = Array.from(new Set(availableToAdd.map((s) => s.category || "Autres"))).sort((a, b) =>
     a.localeCompare(b, "fr"),
@@ -1139,17 +1147,45 @@ export default function FridgeScreen() {
                   <TextInput
                       style={styles.nameInput}
                       value={editName}
-                      onChangeText={setEditName}
+                      onChangeText={(v) => {
+                        setEditName(v);
+                        // Le nom ne correspond plus à l'ingrédient de base choisi : on oublie ce choix
+                        if (editingIngredient && editingIngredient.id === null && !sameIngredient(editingIngredient.name, v)) {
+                          setEditingIngredient(null);
+                        }
+                      }}
                       placeholder="Ex: Lait, Tomates..."
                       placeholderTextColor="#ADB5BD"
                   />
+                  {customBasics.length > 0 && (
+                    <View style={{ marginTop: 10 }}>
+                      <Text style={styles.basicsLabel}>Ingrédients de base</Text>
+                      <View style={styles.basicsWrap}>
+                        {customBasics.map((st) => {
+                          const on = editingIngredient !== null && sameIngredient(editingIngredient.name, st.name);
+                          return (
+                            <TouchableOpacity
+                              key={st.name}
+                              style={[styles.basicChip, on && styles.basicChipOn]}
+                              onPress={() => pickBasic(st)}
+                            >
+                              <Text style={{ fontSize: 15 }}>{st.emoji}</Text>
+                              <Text style={[styles.basicChipText, on && styles.basicChipTextOn]} numberOfLines={1}>
+                                {st.name}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
                 </View>
 
                 {/* CATÉGORIE DYNAMIQUE */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Catégorie</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.unitScroll}>
-                    {(dynamicCategories.length > 0 ? dynamicCategories : ['Autres']).map((cat) => (
+                    {Array.from(new Set([...(dynamicCategories.length > 0 ? dynamicCategories : ['Autres']), editCategory])).map((cat) => (
                         <TouchableOpacity
                             key={cat}
                             style={[styles.unitChip, editCategory === cat && styles.unitChipActive]}
@@ -1279,6 +1315,23 @@ const styles = StyleSheet.create({
   block: { marginBottom: 16 },
   sectionLabel: { fontSize: 12, fontWeight: "800", color: palette.textMuted, marginBottom: 10, textTransform: "uppercase", letterSpacing: 0.6 },
   quickChip: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFF", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: palette.border, ...shadow.soft },
+  basicsLabel: { fontSize: 12, fontWeight: "800", color: palette.textMuted, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.4 },
+  basicsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  basicChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: "100%",
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "#FFF",
+    borderWidth: 1,
+    borderColor: palette.border,
+  },
+  basicChipOn: { backgroundColor: palette.primarySoft, borderColor: palette.primary },
+  basicChipText: { fontSize: 13, fontWeight: "700", color: palette.ink, flexShrink: 1 },
+  basicChipTextOn: { color: palette.primaryDark },
   customBtn: {
     flexDirection: "row",
     alignItems: "center",

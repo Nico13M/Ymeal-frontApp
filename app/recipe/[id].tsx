@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { translateDifficulty } from '@/constants/recipePresentation';
 import { useRecipeImage } from '@/src/lib/recipeImage';
+import { stripPriceLine } from '@/src/lib/aiRecipes';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
@@ -656,11 +657,11 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
           </View>
 
           {/* DESCRIPTION */}
-          {recipe.description && (
+          {stripPriceLine(recipe.description).length > 0 && (
             <View style={styles.descriptionCard}>
               <Text style={styles.descriptionTitle}>Description</Text>
               <Text style={styles.descriptionText}>
-                {recipe.description}
+                {stripPriceLine(recipe.description)}
               </Text>
             </View>
           )}
