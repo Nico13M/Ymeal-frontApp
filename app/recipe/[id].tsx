@@ -465,7 +465,7 @@ const extractMyRating = (response: MyRatingApiResponse): RatingResponse | null =
 
   return (
     <View style={styles.container}>
-      <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
+      <StatusBar barStyle="light-content" />
 
       {/* IMAGE HEADER */}
       <View style={[styles.imageContainer, { paddingTop: topOffset + 60 }]}>
@@ -959,7 +959,7 @@ const styles = StyleSheet.create({
   },
 
   image: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     width: '100%',
     height: '100%'
   },
@@ -1008,7 +1008,7 @@ const styles = StyleSheet.create({
   nutriSub: { fontSize: 13, color: '#64748B', marginTop: -6, marginBottom: 12 },
 
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.35)'
   },
 

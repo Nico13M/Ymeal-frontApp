@@ -5,7 +5,7 @@ import useRequireAuth from "@/src/hooks/useRequireAuth";
 import { notify } from "@/src/lib/notify";
 import { getFavorites, removeFromFavorites, type RecipeMinimal } from "@/src/services/recipes";
 import { Ionicons } from "@expo/vector-icons";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -67,7 +67,7 @@ export default function FavoritesView({ showBack = false }: { showBack?: boolean
 
   return (
     <View style={styles.container}>
-      <StatusBar backgroundColor={palette.primary} barStyle="light-content" />
+      <StatusBar barStyle="light-content" />
       <ScreenHeader
         title="Mes Favoris"
         subtitle={
@@ -92,7 +92,7 @@ export default function FavoritesView({ showBack = false }: { showBack?: boolean
           contentContainerStyle={styles.list}
           onRefresh={load}
           refreshing={loading}
-          ListHeaderComponent={error ? <Text style={styles.error}>{error}</Text> : null}
+          ListHeaderComponent={error ? <Text style={styles.error}>{error}</Text> : undefined}
           renderItem={({ item }) => (
             <Pressable
               style={({ pressed }) => [styles.card, pressed && { opacity: 0.92 }]}

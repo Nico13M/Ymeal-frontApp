@@ -19,7 +19,7 @@ import {
   saveAiRecipe
 } from "@/src/services/recipes";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -592,7 +592,7 @@ export default function RecipesScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar backgroundColor={palette.primary} barStyle="light-content" />
+      <StatusBar barStyle="light-content" />
 
       {/* HEADER */}
       <ScreenHeader

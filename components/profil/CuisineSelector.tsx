@@ -16,7 +16,7 @@ type Props = {
 
 export default function CuisineSelector({ options, selectedIds, onToggle, columns = 2, maxSelections, isLoading = false }: Props) {
   const [query, setQuery] = useState("");
-  const list = useRef<ScrollView>(null);
+  const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const filtered = useMemo(() => filterCuisines(options, query), [options, query]);
   const tileHeight = columns === 3 ? 96 : 80;
   const gap = columns === 3 ? 16 : 12;

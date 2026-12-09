@@ -20,7 +20,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import ScreenHeader from "@/components/ui/ScreenHeader";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -708,7 +708,7 @@ export default function FridgeScreen() {
 
   return (
       <View style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor={palette.primary} />
+        <StatusBar barStyle="light-content" />
         {/* HEADER (se réduit au défilement : la recherche se replie) */}
         <ScreenHeader
           title="Mon Frigo"

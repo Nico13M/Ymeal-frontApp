@@ -8,8 +8,8 @@ import { STORAGE_KEYS } from '@/constants/storage';
 import useRequireAuth from '@/src/hooks/useRequireAuth';
 import { getTrendingRecipes } from '@/src/services/recipes';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -47,10 +47,10 @@ export default function DashboardScreen() {
   const isDesktop = width >= 1024;
   const isTablet = width >= 768 && width < 1024;
   const isMobile = width < 768;
-  const numColumns = isDesktop ? 4 : isTablet ? 2 : 1;
+  const numColumns = isDesktop ? 5 : isTablet ? 2 : 1;
 
-  const [todaysTip, setTodaysTip] = useState(TIPS[0]);
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const [todaysTip] = useState(() => TIPS[Math.floor(Date.now() / 86_400_000) % TIPS.length]);
+  const [scrollY] = useState(() => new Animated.Value(0));
   const onScroll = useMemo(
     () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false }),
     [scrollY],
@@ -60,11 +60,6 @@ export default function DashboardScreen() {
   const [trendingRecipes, setTrendingRecipes] = useState<TrendingRecipeItem[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
   const [trendingError, setTrendingError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const randomIndex = Math.floor(Math.random() * TIPS.length);
-    setTodaysTip(TIPS[randomIndex]);
-  }, []);
 
   const loadTrending = useCallback(async () => {
     if (checking) return;
@@ -180,7 +175,7 @@ export default function DashboardScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#FF9F1C" />
+      <StatusBar barStyle="light-content" />
 
       <HomeCompactBar scrollY={scrollY} displayName={displayName} />
       <ScrollView

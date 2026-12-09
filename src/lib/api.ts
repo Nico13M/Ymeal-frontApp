@@ -1,3 +1,5 @@
+import { publishSessionEvent } from '@/src/lib/session-events';
+
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 export const API_BASE_URL =
@@ -208,6 +210,10 @@ export async function apiRequest<T = unknown>(
   const payload = await parseResponsePayload(response);
 
   if (!response.ok) {
+    // Login failures stay on the form; rejected private requests invalidate the session.
+    if (response.status === 401 && (token || /^\/admin\/(?:user\/|recipes(?:\/|$)|frigo(?:\/|$))/.test(path))) {
+      publishSessionEvent({ type: 'rejected', token: token ?? null });
+    }
     const raw = getErrorMessageFromPayload(payload);
     let message = raw ?? `Erreur API (${response.status})`;
     let retryAfter: number | null = null;

@@ -12,7 +12,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -58,11 +57,14 @@ export default function TrendingSection({
 
   // ── Carrousel : flèches pour faire défiler les recettes ──
   const CARD_STEP = 252; // largeur d'une carte (240) + espacement (12)
-  const carouselRef = useRef<ScrollView>(null);
-  const { width: screenWidth } = useWindowDimensions();
+  const carouselRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [gridWidth, setGridWidth] = useState(0);
   const [scrollX, setScrollX] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
-  const maxScroll = Math.max(0, contentWidth - screenWidth);
+  const maxScroll = Math.max(0, contentWidth - viewportWidth);
+  const columns = Math.max(numColumns, 2);
+  const cardWidth = Math.max(0, (gridWidth - 40 - 16 * (columns - 1)) / columns);
   const canPrev = scrollX > 4;
   const canNext = scrollX < maxScroll - 4;
   const onCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => setScrollX(e.nativeEvent.contentOffset.x);
@@ -143,6 +145,7 @@ export default function TrendingSection({
         <View>
         <ScrollView
           ref={carouselRef}
+          onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
           onScroll={onCarouselScroll}
           scrollEventThrottle={16}
           onContentSizeChange={(w) => setContentWidth(w)}
@@ -183,9 +186,9 @@ export default function TrendingSection({
         </View>
       ) : (
         // Grille sur tablette / desktop
-        <View style={styles.grid}>
-          {sorted.map((item, i) =>
-            renderCard(item, i, `${100 / Math.max(numColumns, 2) - 2}%` as `${number}%`),
+        <View style={styles.grid} onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}>
+          {gridWidth > 0 && sorted.map((item, i) =>
+            renderCard(item, i, cardWidth),
           )}
         </View>
       )}

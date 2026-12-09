@@ -1,32 +1,7 @@
-import { getSession } from "@/src/services/auth";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useSession } from '@/src/context/SessionProvider';
 
 export default function useRequireAuth() {
-  const [checking, setChecking] = useState(true);
-
-  useEffect(() => {
-    let mounted = true;
-
-    (async () => {
-      try {
-        const session = await getSession();
-        if (!session?.token) {
-          router.replace("/connexion");
-        }
-      } catch (err) {
-        try {
-          router.replace("/connexion");
-        } catch {}
-      } finally {
-        if (mounted) setChecking(false);
-      }
-    })();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  return { checking };
+  const { checking, session } = useSession();
+  // Keep private screens blocked until their route has been replaced.
+  return { checking: checking || !session };
 }
