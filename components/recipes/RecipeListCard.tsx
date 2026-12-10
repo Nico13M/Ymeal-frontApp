@@ -1,5 +1,6 @@
 import { palette, radius, shadow } from "@/constants/design";
-import { RECIPE_IMAGE_FALLBACK, translateDifficulty } from "@/constants/recipePresentation";
+import { translateDifficulty } from "@/constants/recipePresentation";
+import { useRecipeImage } from "@/src/lib/recipeImage";
 import { formatEuro, type RecipePrice } from "@/src/lib/recipePrice";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
@@ -22,6 +23,10 @@ export type RecipeListItem = {
   searchText?: string;
   authorId?: number | null;
   isPublic?: boolean;
+  /** recette générée par l'IA (toujours privée, badge « IA ») */
+  isAi?: boolean;
+  /** noms des ingrédients (filtre par ingrédient) */
+  ingredientNames?: string[];
 };
 
 const DIFFICULTY_STYLE: Record<string, { bg: string; fg: string }> = {
@@ -55,6 +60,8 @@ type Props = {
 export default function RecipeListCard({ recipe, isFavorite, onPress, onFavorite }: Props) {
   const difficulty = translateDifficulty(recipe.difficulty);
   const diffStyle = DIFFICULTY_STYLE[difficulty] ?? { bg: palette.primarySoft, fg: palette.primaryDark };
+  // Pas de photo (ex. recette IA) : image correspondant au nom de la recette
+  const cover = useRecipeImage(recipe.name, recipe.image);
 
   return (
     <Pressable
@@ -65,7 +72,7 @@ export default function RecipeListCard({ recipe, isFavorite, onPress, onFavorite
     >
       <View>
         <Image
-          source={{ uri: recipe.image || RECIPE_IMAGE_FALLBACK }}
+          source={{ uri: cover }}
           style={styles.cover}
           resizeMode="cover"
         />
