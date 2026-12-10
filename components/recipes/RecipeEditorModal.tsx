@@ -4,6 +4,7 @@ import { ingredientMatches, sameIngredient } from "@/src/lib/ingredientName";
 import { notify } from "@/src/lib/notify";
 import { extractPriceLine, isAiRecipe, loadAiRecipeIds, stripPriceLine } from "@/src/lib/aiRecipes";
 import { estimateIngredientCost, formatEuro } from "@/src/lib/recipePrice";
+import { findRecipeImage, useRecipeImage } from "@/src/lib/recipeImage";
 import { getAvailableIngredients, getUnits, type BackendIngredient, type BackendUnit } from "@/src/services/fridge";
 import { fetchAllDiets, type ReferenceItem } from "@/src/services/profile";
 import {
@@ -13,7 +14,6 @@ import {
   type RecipeFormPayload,
 } from "@/src/services/recipes";
 import { Ionicons } from "@expo/vector-icons";
-import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -52,22 +52,6 @@ const DIFFICULTIES: { key: "easy" | "medium" | "hard"; label: string }[] = [
   { key: "medium", label: "Moyen" },
   { key: "hard", label: "Difficile" },
 ];
-/** Formats de photo acceptés. */
-const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/jpg"];
-const IMAGE_FORMAT_ERROR = "Format non accepté : choisis une photo au format PNG ou JPEG (.png, .jpg, .jpeg).";
-
-/** Type MIME d'une photo choisie (champ mimeType, data URI ou extension du fichier). */
-function imageMimeType(asset: { mimeType?: string | null; fileName?: string | null; uri: string }): string | null {
-  if (asset.mimeType) return asset.mimeType.toLowerCase();
-  const dataUri = asset.uri.match(/^data:([^;,]+)[;,]/i)?.[1];
-  if (dataUri) return dataUri.toLowerCase();
-  const ext = (asset.fileName || asset.uri).split("?")[0].match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
-  if (!ext) return null;
-  if (ext === "png") return "image/png";
-  if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
-  return `image/${ext}`;
-}
-
 const FALLBACK_UNITS = ["g", "kg", "ml", "cl", "L", "pièce", "c. à soupe", "c. à café", "pincée"];
 
 function toDifficultyKey(value?: string | null): "easy" | "medium" | "hard" {
@@ -109,12 +93,10 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
   const [rows, setRows] = useState<Row[]>([newRow()]);
   const [focusedRow, setFocusedRow] = useState<string | null>(null);
   const [steps, setSteps] = useState<string[]>([""]);
-  const [image, setImage] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [imageError, setImageError] = useState<string | null>(null);
   // Recette générée par l'IA : toujours privée
   const [isAi, setIsAi] = useState(false);
   // Recette en édition : ce qu'elle contenait au départ (les anciennes recettes
@@ -122,11 +104,20 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
   const [original, setOriginal] = useState<{
     slug?: string;
     image: string | null;
+    name: string;
     hadIngredients: boolean;
     hadSteps: boolean;
     /** ligne « 💰 Prix estimé » masquée dans le formulaire, gardée à l'enregistrement */
     priceLine: string | null;
   } | null>(null);
+  // Aperçu de l'image automatique (nom « stabilisé » pour ne pas chercher à chaque lettre)
+  const [previewName, setPreviewName] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setPreviewName(name.trim()), 600);
+    return () => clearTimeout(t);
+  }, [name]);
+  const keepOriginalPreview = Boolean(isEdit && original?.image && previewName === original?.name);
+  const previewImage = useRecipeImage(previewName || dishType, keepOriginalPreview ? original?.image : null);
 
   // ── Chargement des référentiels + de la recette en édition ──
   useEffect(() => {
@@ -135,7 +126,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
     setTried(false);
     setSaving(false);
     setSaveError(null);
-    setImageError(null);
     setFocusedRow(null);
     (async () => {
       setLoadingRefs(true);
@@ -158,6 +148,7 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
           setOriginal({
             slug: recipe.slug,
             image: recipe.image ?? null,
+            name: (recipe.name ?? "").trim(),
             hadIngredients: (recipe.nutrition?.ingredients ?? []).length > 0,
             hadSteps: (recipe.steps ?? []).some((st) => String(st).trim()),
             priceLine: extractPriceLine(recipe.description),
@@ -191,7 +182,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
           }));
           setRows(ingRows.length ? ingRows : [newRow()]);
           setSteps(recipe.steps?.length ? recipe.steps : [""]);
-          setImage(recipe.image ?? null);
         } else {
           setIsAi(false);
           setOriginal(null);
@@ -208,7 +198,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
           setOtherDiet("");
           setRows([newRow()]);
           setSteps([""]);
-          setImage(null);
         }
       } catch (e) {
         notify("Erreur", e instanceof Error ? e.message : "Impossible de charger la recette.");
@@ -249,34 +238,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
     return catalog.filter((c) => ingredientMatches(c.name, row.name)).slice(0, 5);
   };
 
-  // ── Photo ──
-  const pickImage = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      notify("Permission refusée", "Autorise l'accès à tes photos.");
-      return;
-    }
-    setImageError(null);
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.35,
-      allowsEditing: true,
-      aspect: [4, 3],
-      base64: true,
-    });
-    if (res.canceled || !res.assets?.[0]) return;
-    const a = res.assets[0];
-    // Seuls les formats PNG et JPEG sont acceptés
-    const mime = imageMimeType(a);
-    if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
-      setImageError(IMAGE_FORMAT_ERROR);
-      notify("Format de photo", IMAGE_FORMAT_ERROR);
-      return;
-    }
-    const safeMime = mime === "image/jpg" ? "image/jpeg" : mime;
-    setImage(a.base64 ? `data:${safeMime};base64,${a.base64}` : a.uri);
-  };
-
   // ── Validation ──
   const parsedRows = rows
     .filter((r) => r.name.trim())
@@ -303,7 +264,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
   // Tout doit être rempli, et les ingrédients doivent tous venir de la BDD
   // (déjà vérifiés par l'équipe). En privé, on garde les critères de base.
   const publicChecks: { label: string; ok: boolean }[] = [
-    { label: "Photo du plat", ok: Boolean(image) },
     { label: "Nom (3 caractères min.)", ok: name.trim().length >= 3 },
     { label: "Description (20 caractères min.)", ok: description.trim().length >= 20 },
     { label: "Temps de préparation", ok: (parseInt(prepTime, 10) || 0) > 0 },
@@ -342,6 +302,13 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
     if (hasErrors || saving) return;
     setSaving(true);
 
+    // Image choisie automatiquement d'après le nom de la recette (pas d'envoi de photo).
+    // En modification, l'image d'origine est gardée tant que le nom ne change pas.
+    const keepOriginal = isEdit && original?.image && name.trim() === original.name;
+    const imageUrl: string | null = keepOriginal
+      ? original!.image
+      : await findRecipeImage(name.trim() || dishType).catch(() => null);
+
     // Les ingrédients absents de la base n'ont pas d'identifiant serveur :
     // ils sont ajoutés en fin de description pour ne pas être perdus.
     const extra = unknownRows.map((r) => `- ${r.name} : ${r.quantity} ${r.unit}`).join("\n");
@@ -369,7 +336,7 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
       duration: parseInt(cookTime, 10) || undefined,
       difficulty,
       dish_type: dishType,
-      image: image ?? undefined,
+      image: imageUrl ?? undefined,
       diet_ids: dietIds,
       ingredients: parsedRows
         .filter((r) => r.ingredientId !== null)
@@ -379,8 +346,8 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
     };
     if (isEdit && original) {
       if (original.slug) payload.slug = original.slug;
-      // Photo inchangée : on ne la renvoie pas (évite de renvoyer une grosse image)
-      if (image === original.image) delete payload.image;
+      // Image inchangée : inutile de la renvoyer
+      if (imageUrl === original.image) delete payload.image;
     }
 
     try {
@@ -423,21 +390,12 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
             <View style={styles.inner}>
               {/* Photo + nom sur une seule ligne (format compact mobile) */}
               <View style={styles.topRow}>
-                <TouchableOpacity onPress={pickImage} activeOpacity={0.9} style={styles.photo} accessibilityLabel="Photo de la recette">
-                  {image ? (
-                    <>
-                      <Image source={{ uri: image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                      <View style={styles.photoEdit}>
-                        <Ionicons name="camera" size={13} color="#FFF" />
-                      </View>
-                    </>
-                  ) : (
-                    <>
-                      <Ionicons name="camera-outline" size={24} color={palette.primaryDark} />
-                      <Text style={styles.photoText}>Photo</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+                <View style={styles.photo} accessibilityLabel="Image de la recette">
+                  <Image source={{ uri: previewImage }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  <View style={styles.photoEdit}>
+                    <Ionicons name="sparkles" size={12} color="#FFF" />
+                  </View>
+                </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.label, { marginTop: 0 }]}>Nom de la recette</Text>
                   <TextInput
@@ -451,9 +409,7 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
                 </View>
               </View>
               {err(errors.name)}
-              <Text style={[styles.photoHint, imageError && styles.photoHintError]}>
-                {imageError ?? "Photo au format PNG ou JPEG"}
-              </Text>
+              <Text style={styles.photoHint}>Image choisie automatiquement d'après le nom de la recette</Text>
 
               <Text style={styles.label}>Description <Text style={styles.optional}>(facultatif)</Text></Text>
               <TextInput
@@ -772,7 +728,6 @@ export default function RecipeEditorModal({ visible, recipeId, onClose, onSaved 
 
 const styles = StyleSheet.create({
   photoHint: { fontSize: 12, color: palette.textFaint, marginTop: 6 },
-  photoHintError: { color: palette.danger, fontWeight: "700" },
   summary: {
     flexDirection: "row",
     gap: 10,
@@ -822,7 +777,6 @@ const styles = StyleSheet.create({
     gap: 2,
     overflow: "hidden",
   },
-  photoText: { fontWeight: "800", color: palette.primaryDark, fontSize: 11.5 },
   photoEdit: {
     position: "absolute",
     right: 4,
@@ -835,7 +789,6 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
   },
-  photoEditText: { color: "#FFF", fontWeight: "700", fontSize: 13 },
   label: { fontSize: 13, fontWeight: "800", color: palette.ink, marginTop: 14, marginBottom: 6 },
   optional: { fontWeight: "500", color: palette.textMuted },
   input: {
