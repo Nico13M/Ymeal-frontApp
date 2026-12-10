@@ -69,8 +69,7 @@ export default function DashboardScreen() {
 
     try {
       const result = await getTrendingRecipes();
-      const recipes = (result.recipes ?? []) as TrendingRecipeItem[];
-      setTrendingRecipes(recipes);
+      setTrendingRecipes(result.recipes);
     } catch (error) {
       setTrendingError(
         error instanceof Error
@@ -196,6 +195,7 @@ export default function DashboardScreen() {
           recipes={trendingRecipes}
           loading={trendingLoading}
           error={trendingError}
+          onRetry={loadTrending}
           numColumns={numColumns}
           isDesktop={isDesktop}
           isTablet={isTablet}

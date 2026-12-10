@@ -195,7 +195,6 @@ export default function ProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [account, setAccount] = useState<StoredAccount | null>(null);
   const [config, setConfig] = useState<StoredProfileConfig | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editUserOpen, setEditUserOpen] = useState(false);
   const [editUserSaving, setEditUserSaving] = useState(false);
   const [editUserError, setEditUserError] = useState<string | null>(null);
@@ -302,11 +301,6 @@ export default function ProfileScreen() {
   );
   const peopleKey = resolvePeople(config);
 
-  const onOpenSettings = () => setSettingsOpen(true);
-  const onCloseSettings = () => {
-    if (!isLoggingOut) setSettingsOpen(false);
-  };
-
   const onOpenEditUser = () => {
     setEditDraft({
       firstName: account?.firstName?.trim() || "",
@@ -315,7 +309,6 @@ export default function ProfileScreen() {
       email: account?.email?.trim() || "",
     });
     setEditUserError(null);
-    setSettingsOpen(false);
     setEditUserOpen(true);
   };
 
@@ -369,7 +362,6 @@ export default function ProfileScreen() {
       );
       setAccount(nextAccount);
       setEditUserOpen(false);
-      setSettingsOpen(false);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       setEditUserError(errorMsg);
@@ -387,7 +379,6 @@ export default function ProfileScreen() {
         STORAGE_KEYS.accountProfile,
         STORAGE_KEYS.profileConfig,
       ]);
-      setSettingsOpen(false);
       router.replace("/connexion");
     } finally {
       setIsLoggingOut(false);
@@ -532,12 +523,18 @@ export default function ProfileScreen() {
         scrollY={scrollY}
         right={(
           <TouchableOpacity
-            onPress={onOpenSettings}
-            style={styles.settingsIconButton}
+            onPress={onLogout}
+            disabled={isLoggingOut}
+            style={styles.logoutIconButton}
             accessibilityRole="button"
-            accessibilityLabel="Ouvrir les paramètres du profil"
+            accessibilityLabel="Se déconnecter"
+            accessibilityState={{ disabled: isLoggingOut, busy: isLoggingOut }}
           >
-            <Ionicons name="settings-outline" size={22} color="#FFF" />
+            {isLoggingOut ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="log-out-outline" size={22} color="#FFF" />
+            )}
           </TouchableOpacity>
         )}
       />
@@ -663,69 +660,6 @@ export default function ProfileScreen() {
         </View>
         </View>
       </ScrollView>
-
-      {/* Modal paramètres */}
-      <Modal
-        visible={settingsOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={onCloseSettings}
-      >
-        <Pressable style={modalBackdropStyle} onPress={onCloseSettings}>
-          <Pressable
-            style={modalSheetStyle}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalHeading}>
-              <Text style={styles.settingsTitle}>Paramètres du profil</Text>
-              <TouchableOpacity onPress={onCloseSettings} disabled={isLoggingOut} style={styles.modalClose} accessibilityRole="button" accessibilityLabel="Fermer les paramètres">
-                <Ionicons name="close" size={22} color={palette.ink} />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={styles.settingsAction}
-              onPress={onOpenEditUser}
-              activeOpacity={0.85}
-            >
-              <View style={styles.settingsActionIcon}>
-                <Ionicons
-                  name="person-circle-outline"
-                  size={18}
-                  color="#FF7A00"
-                />
-              </View>
-              <View style={styles.settingsActionTextWrap}>
-                <Text style={styles.settingsActionTitle}>
-                  Modifier mes infos personnelles
-                </Text>
-                <Text style={styles.settingsActionSub}>Prénom, nom, pseudo et email</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={palette.primaryDark} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.settingsAction, styles.settingsDangerAction]}
-              onPress={onLogout}
-              activeOpacity={0.85}
-              disabled={isLoggingOut}
-            >
-              <View
-                style={[styles.settingsActionIcon, styles.settingsDangerIcon]}
-              >
-                <Ionicons name="log-out-outline" size={18} color="#DC2626" />
-              </View>
-              <View style={styles.settingsActionTextWrap}>
-                <Text style={styles.settingsDangerTitle}>
-                  {isLoggingOut ? "Déconnexion..." : "Se déconnecter"}
-                </Text>
-                <Text style={styles.settingsActionSub}>Quitter ta session sur cet appareil</Text>
-              </View>
-              {isLoggingOut ? <ActivityIndicator size="small" color={palette.danger} /> : <Ionicons name="chevron-forward" size={18} color={palette.danger} />}
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
 
       {/* Modal modifier infos */}
       <Modal
@@ -1397,7 +1331,7 @@ const styles = StyleSheet.create({
   editProfileButton: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: palette.primarySoft },
   editProfileButtonText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: palette.primaryDark },
 
-  settingsIconButton: {
+  logoutIconButton: {
     width: 40,
     height: 40,
     borderRadius: 20,

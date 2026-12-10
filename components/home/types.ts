@@ -1,6 +1,7 @@
 import type { RecipeMinimal } from '@/src/services/recipes';
 
 export type SortOption =
+  | 'trending'
   | 'ratings_count_desc'
   | 'average_rating_desc'
   | 'created_at_desc'
