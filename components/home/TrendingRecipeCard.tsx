@@ -1,6 +1,7 @@
 import type { TrendingRecipeItem } from '@/components/home/types';
 import { palette, radius, shadow } from '@/constants/design';
-import { RECIPE_IMAGE_FALLBACK, translateDifficulty } from '@/constants/recipePresentation';
+import { translateDifficulty } from '@/constants/recipePresentation';
+import { useRecipeImage } from '@/src/lib/recipeImage';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
@@ -35,6 +36,7 @@ export default function TrendingRecipeCard({
   const diff = DIFFICULTY_STYLE[difficulty] ?? { bg: palette.primarySoft, fg: palette.primaryDark };
 
   const router = useRouter();
+  const cover = useRecipeImage(item.name, item.image);
   return (
       <Pressable
         onPress={() => router.push(`/recipe/${item.id}`)}
@@ -43,7 +45,7 @@ export default function TrendingRecipeCard({
       >
         <View>
           <Image
-            source={{ uri: item.image || RECIPE_IMAGE_FALLBACK }}
+            source={{ uri: cover }}
             style={styles.image}
             resizeMode="cover"
           />
