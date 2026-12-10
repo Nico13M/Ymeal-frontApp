@@ -3,11 +3,11 @@ import { STORAGE_KEYS } from "@/constants/storage";
 import { getHumanErrorMessage } from "@/src/lib/api";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import { useFocusEffect } from "@react-navigation/native";
+import { BottomTabBarHeightContext } from "expo-router/js-tabs";
+import { useFocusEffect } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useContext, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -42,7 +42,7 @@ type FormData = {
 
 export default function ModifierProfilScreen() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight?.() ?? 0;
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
 
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);

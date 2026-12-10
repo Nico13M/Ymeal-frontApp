@@ -1,7 +1,7 @@
 import { radius } from "@/constants/design";
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs, useSegments } from "expo-router";
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type ColorValue, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -50,15 +50,15 @@ export default function TabLayout() {
 
   const icon =
     (outline: IconName, filled: IconName) =>
-    ({ color, focused }: { color: string; focused: boolean }) => (
+    ({ focused }: { color: ColorValue; focused: boolean }) => (
       <View style={[styles.iconWrap, focused && { backgroundColor: theme.pill }]}>
-        <Ionicons name={focused ? filled : outline} size={22} color={focused ? theme.icon : color} />
+        <Ionicons name={focused ? filled : outline} size={22} color={focused ? theme.icon : theme.inactive} />
       </View>
     );
 
   const label =
     (text: string) =>
-    ({ color, focused }: { color: string; focused: boolean }) => (
+    ({ color, focused }: { color: ColorValue; focused: boolean }) => (
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit

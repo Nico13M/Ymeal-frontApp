@@ -1,9 +1,24 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ApiError, apiRequest } from "@/src/lib/api";
+import { publishSessionEvent } from "@/src/lib/session-events";
+import { sessionStorage } from "@/src/lib/session-storage";
+import { getResponseExpiry, getSessionTiming } from "@/src/lib/session-expiry";
 
-const SESSION_KEY = "@ymeal/session";
+const SESSION_KEY = "ymeal.session";
+const LEGACY_SESSION_KEY = "@ymeal/session";
 const COOKIE_SESSION_TOKEN = "__cookie_session__";
+let legacyCleanup: Promise<void> | null = null;
+
+function removeLegacySession() {
+  if (!legacyCleanup) {
+    legacyCleanup = AsyncStorage.removeItem(LEGACY_SESSION_KEY).catch((error) => {
+      legacyCleanup = null;
+      throw error;
+    });
+  }
+  return legacyCleanup;
+}
 
 export type AuthCredentials = {
   email: string;
@@ -26,6 +41,8 @@ export type AuthSession = {
   token: string;
   user?: UserProfile | null;
   csrfToken?: string;
+  issuedAt?: number;
+  expiresAt?: number;
 };
 
 export type UpdateUserPayload = {
@@ -115,10 +132,12 @@ export function resolveUserId(
 function extractSession(payload: unknown): AuthSession | null {
   const token = getTokenFromPayload(payload);
   if (!token) return null;
+  const receivedAt = Date.now();
 
   return {
     token,
     user: getUserFromPayload(payload),
+    ...getSessionTiming(token, receivedAt, getResponseExpiry(payload, receivedAt)),
   };
 }
 
@@ -179,6 +198,7 @@ export async function loginRequest(
   return {
     token: COOKIE_SESSION_TOKEN,
     user: getUserFromPayload(payload),
+    ...getSessionTiming(COOKIE_SESSION_TOKEN, Date.now(), getResponseExpiry(payload, Date.now())),
   };
 }
 
@@ -205,11 +225,18 @@ export async function registerRequest(
 }
 
 export async function saveSession(session: AuthSession): Promise<void> {
-  await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  const stored = { ...session, ...getSessionTiming(session.token, session.issuedAt ?? Date.now(), session.expiresAt) };
+  if (!Number.isFinite(stored.expiresAt) || stored.expiresAt <= Date.now()) {
+    throw new Error('Cette session a expiré. Reconnecte-toi.');
+  }
+  await removeLegacySession();
+  await sessionStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+  publishSessionEvent({ type: 'updated', session: stored });
 }
 
 export async function getSession(): Promise<AuthSession | null> {
-  const raw = await AsyncStorage.getItem(SESSION_KEY);
+  await removeLegacySession();
+  const raw = await sessionStorage.getItem(SESSION_KEY);
   if (!raw) return null;
 
   try {
@@ -217,18 +244,53 @@ export async function getSession(): Promise<AuthSession | null> {
     if (
       !parsed ||
       typeof parsed.token !== "string" ||
-      parsed.token.trim().length === 0
+      parsed.token.trim().length === 0 ||
+      typeof parsed.issuedAt !== 'number' || !Number.isFinite(parsed.issuedAt) ||
+      typeof parsed.expiresAt !== 'number' || !Number.isFinite(parsed.expiresAt)
     ) {
+      await clearSession();
       return null;
     }
-    return parsed;
+    const timing = getSessionTiming(parsed.token, parsed.issuedAt, parsed.expiresAt);
+    if (timing.expiresAt <= Date.now()) {
+      await clearSession();
+      return null;
+    }
+    return { ...parsed, ...timing };
   } catch {
+    await clearSession();
     return null;
   }
 }
 
 export async function clearSession(): Promise<void> {
-  await AsyncStorage.removeItem(SESSION_KEY);
+  try {
+    await removeLegacySession();
+    await sessionStorage.removeItem(SESSION_KEY);
+  } finally {
+    publishSessionEvent({ type: 'updated', session: null });
+  }
+}
+
+/** A stored token (including a cookie-session marker) is not proof of a live session. */
+export async function verifyStoredSession(): Promise<AuthSession | null> {
+  const session = await getSession();
+  if (!session) return null;
+  try {
+    // This existing authenticated GET is also used to load profile preferences.
+    await apiRequest('/admin/user/preferences/person-count', {
+      token: session.token === COOKIE_SESSION_TOKEN ? undefined : session.token,
+      credentials: 'include',
+    });
+    const current = await getSession();
+    return current?.token === session.token ? current : null;
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    // An old request must not erase a new login that completed in the meantime.
+    const current = await getSession();
+    if (current?.token === session.token) await clearSession();
+    return null;
+  }
 }
 
 export async function updateUserRequest(
@@ -263,7 +325,7 @@ export async function updateUserRequest(
   }
 
   try {
-    const response = await apiRequest(`/admin/user/${normalizedUserId}/edit`, {
+    await apiRequest(`/admin/user/${normalizedUserId}/edit`, {
       method: "PATCH",
       token: session.token === COOKIE_SESSION_TOKEN ? undefined : session.token,
       credentials: "include",

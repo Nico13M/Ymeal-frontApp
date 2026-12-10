@@ -3,7 +3,7 @@ const test = require("node:test");
 const load = require("./helpers/load-typescript.cjs");
 
 const storage = {
-  getItem: async () => JSON.stringify({ token: "session-token", user: { id: 99 } }),
+  getItem: async () => JSON.stringify({ token: "session-token", user: { id: 99 }, issuedAt: Date.now(), expiresAt: Date.now() + 3600000 }),
   setItem: async () => {},
   removeItem: async () => {},
 };
@@ -14,7 +14,7 @@ test("login and registration accept data.token from the documented backend respo
     calls.push({ url, options });
     return Response.json({ data: { token: "backend-token", token_type: "Bearer", expires_in: 604800, user: { id: 99 } } });
   });
-  const auth = load("src/services/auth.ts", { "@react-native-async-storage/async-storage": storage });
+  const auth = load("src/services/auth.ts", { "@react-native-async-storage/async-storage": storage, "@/src/lib/session-storage": { sessionStorage: storage } });
   const credentials = { email: "alice@example.test", password: "Abcdefghi1!x" };
   assert.equal((await auth.loginRequest(credentials)).token, "backend-token");
   assert.equal((await auth.registerRequest({ ...credentials, firstname: "Alice", lastname: "Martin" })).token, "backend-token");
@@ -30,7 +30,7 @@ test("editing the current account sends its real token alongside CSRF and sessio
     calls.push({ url, options });
     return Response.json(url.endsWith("/csrf-token") ? { csrfToken: "csrf-value" } : { success: true });
   });
-  const auth = load("src/services/auth.ts", { "@react-native-async-storage/async-storage": storage });
+  const auth = load("src/services/auth.ts", { "@react-native-async-storage/async-storage": storage, "@/src/lib/session-storage": { sessionStorage: storage } });
   await auth.updateUserRequest(99, { firstname: "Alice", lastname: "Martin", email: "alice@example.test" });
   assert.equal(calls.length, 2);
   const patch = calls[1].options;

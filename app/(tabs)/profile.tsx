@@ -1,5 +1,7 @@
 import CuisineSelector from "@/components/profil/CuisineSelector";
 import PrimaryButton from "@/components/ui/PrimaryButton";
+import ScreenHeader from "@/components/ui/ScreenHeader";
+import { MAX_CONTENT_WIDTH, palette, radius, shadow } from "@/constants/design";
 import { DIETS } from "@/constants/profileConfig";
 import { STORAGE_KEYS } from "@/constants/storage";
 import useRequireAuth from "@/src/hooks/useRequireAuth";
@@ -30,14 +32,12 @@ import {
 } from "@/src/services/profile";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useFocusEffect } from "@react-navigation/native";
-import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -59,6 +59,7 @@ type StoredAccount = {
   id?: string | number;
   firstName?: string;
   lastName?: string;
+  nickname?: string;
   pseudo?: string;
   email?: string;
 };
@@ -182,11 +183,18 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isWideLayout = width >= 1024;
+  const isDesktopModal = width >= 768;
+  const [scrollY] = useState(() => new Animated.Value(0));
+  const onScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false }),
+    [scrollY],
+  );
+  const modalBackdropStyle = [styles.settingsBackdrop, isDesktopModal && styles.modalBackdropDesktop];
+  const modalSheetStyle = [styles.settingsSheet, isDesktopModal && styles.modalSheetDesktop];
 
   const [loading, setLoading] = useState(true);
   const [account, setAccount] = useState<StoredAccount | null>(null);
   const [config, setConfig] = useState<StoredProfileConfig | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editUserOpen, setEditUserOpen] = useState(false);
   const [editUserSaving, setEditUserSaving] = useState(false);
   const [editUserError, setEditUserError] = useState<string | null>(null);
@@ -275,14 +283,14 @@ export default function ProfileScreen() {
   }, [account]);
 
   const topName = useMemo(() => {
-    const pseudo = account?.pseudo?.trim();
+    const pseudo = (account?.nickname ?? account?.pseudo)?.trim();
     if (pseudo) return pseudo;
     if (fullName) return fullName;
     return "Étudiant Ymeal";
   }, [account, fullName]);
 
   const subLine = useMemo(() => {
-    const pseudo = account?.pseudo?.trim();
+    const pseudo = (account?.nickname ?? account?.pseudo)?.trim();
     if (pseudo) return fullName || email;
     return email;
   }, [account, fullName, email]);
@@ -293,20 +301,14 @@ export default function ProfileScreen() {
   );
   const peopleKey = resolvePeople(config);
 
-  const onOpenSettings = () => setSettingsOpen(true);
-  const onCloseSettings = () => {
-    if (!isLoggingOut) setSettingsOpen(false);
-  };
-
   const onOpenEditUser = () => {
     setEditDraft({
       firstName: account?.firstName?.trim() || "",
       lastName: account?.lastName?.trim() || "",
-      pseudo: account?.pseudo?.trim() || "",
+      pseudo: (account?.nickname ?? account?.pseudo)?.trim() || "",
       email: account?.email?.trim() || "",
     });
     setEditUserError(null);
-    setSettingsOpen(false);
     setEditUserOpen(true);
   };
 
@@ -322,9 +324,12 @@ export default function ProfileScreen() {
 
     const session = await getSession();
     const nextAccount: StoredAccount = {
+      ...account,
+      id: account?.id ?? resolveUserId(session?.user) ?? undefined,
       firstName: editDraft.firstName.trim(),
       lastName: editDraft.lastName.trim(),
       pseudo: editDraft.pseudo.trim(),
+      nickname: editDraft.pseudo.trim(),
       email: editDraft.email.trim().toLowerCase(),
     };
 
@@ -357,7 +362,6 @@ export default function ProfileScreen() {
       );
       setAccount(nextAccount);
       setEditUserOpen(false);
-      setSettingsOpen(false);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       setEditUserError(errorMsg);
@@ -375,7 +379,6 @@ export default function ProfileScreen() {
         STORAGE_KEYS.accountProfile,
         STORAGE_KEYS.profileConfig,
       ]);
-      setSettingsOpen(false);
       router.replace("/connexion");
     } finally {
       setIsLoggingOut(false);
@@ -514,8 +517,31 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView edges={["left", "right", "bottom"]} style={styles.container}>
+      <ScreenHeader
+        title="Mon profil"
+        subtitle="Tes envies et tes préférences, au même endroit."
+        scrollY={scrollY}
+        right={(
+          <TouchableOpacity
+            onPress={onLogout}
+            disabled={isLoggingOut}
+            style={styles.logoutIconButton}
+            accessibilityRole="button"
+            accessibilityLabel="Se déconnecter"
+            accessibilityState={{ disabled: isLoggingOut, busy: isLoggingOut }}
+          >
+            {isLoggingOut ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="log-out-outline" size={22} color="#FFF" />
+            )}
+          </TouchableOpacity>
+        )}
+      />
       <ScrollView
         style={styles.scroll}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
@@ -525,43 +551,35 @@ export default function ProfileScreen() {
           },
         ]}
       >
-        <LinearGradient
-          colors={["#FFA245", "#FF7A00"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}
-        >
+        <View style={[styles.profileContent, isWideLayout && styles.profileContentWide]}>
+        <View style={[styles.identityCard, isWideLayout && styles.identityCardWide]}>
           <View style={styles.identityRow}>
             <View style={styles.avatarRing}>
               <View style={styles.avatar}>
-                <Ionicons name="person" size={46} color="#FF7A00" />
+                <Ionicons name="person" size={40} color={palette.primaryDark} />
               </View>
             </View>
             <View style={styles.identityTextWrap}>
               <Text style={styles.name}>{topName}</Text>
               <Text style={styles.subText}>{subLine}</Text>
             </View>
-            <TouchableOpacity
-              onPress={onOpenSettings}
-              activeOpacity={0.85}
-              style={styles.settingsIconButton}
-              accessibilityRole="button"
-              accessibilityLabel="Ouvrir les paramètres du profil"
-            >
-              <Ionicons name="settings-outline" size={20} color="#FFF" />
-            </TouchableOpacity>
           </View>
 
           <View style={styles.locationRow}>
-            <Ionicons name="location-outline" size={15} color="#FFF" />
+            <Ionicons name="location-outline" size={16} color={palette.primaryDark} />
             <Text numberOfLines={1} style={styles.locationText}>
               {location}
             </Text>
           </View>
-        </LinearGradient>
+          <TouchableOpacity style={styles.editProfileButton} onPress={onOpenEditUser} accessibilityRole="button">
+            <Ionicons name="create-outline" size={18} color={palette.primaryDark} />
+            <Text style={styles.editProfileButtonText}>Modifier mes infos personnelles</Text>
+          </TouchableOpacity>
+        </View>
 
-        <View style={[styles.sheet, Platform.OS === "web" && styles.webSheet]}>
-          <Text style={styles.sheetTitle}>{"Informations personnelles"}</Text>
+        <View style={styles.sheet}>
+          <Text style={styles.sheetTitle}>Mes préférences</Text>
+          <Text style={styles.sheetSubtitle}>Pour des recettes qui te ressemblent.</Text>
 
           <InfoRow
             icon="leaf-outline"
@@ -597,7 +615,7 @@ export default function ProfileScreen() {
                 ? `${profile.personCount} personne(s)`
                 : peopleKey
                   ? PEOPLE_LABELS[peopleKey]
-                  : "Non renseigne"}
+                  : "Non renseigné"}
             </Text>
           </InfoRow>
 
@@ -640,62 +658,8 @@ export default function ProfileScreen() {
             />
           </InfoRow>
         </View>
+        </View>
       </ScrollView>
-
-      {/* Modal paramètres */}
-      <Modal
-        visible={settingsOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={onCloseSettings}
-      >
-        <Pressable style={styles.settingsBackdrop} onPress={onCloseSettings}>
-          <Pressable
-            style={styles.settingsSheet}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <Text style={styles.settingsTitle}>Paramètres du profil</Text>
-
-            <TouchableOpacity
-              style={styles.settingsAction}
-              onPress={onOpenEditUser}
-              activeOpacity={0.85}
-            >
-              <View style={styles.settingsActionIcon}>
-                <Ionicons
-                  name="person-circle-outline"
-                  size={18}
-                  color="#FF7A00"
-                />
-              </View>
-              <View style={styles.settingsActionTextWrap}>
-                <Text style={styles.settingsActionTitle}>
-                  Modifier mes infos personnelles
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.settingsAction, styles.settingsDangerAction]}
-              onPress={onLogout}
-              activeOpacity={0.85}
-              disabled={isLoggingOut}
-            >
-              <View
-                style={[styles.settingsActionIcon, styles.settingsDangerIcon]}
-              >
-                <Ionicons name="log-out-outline" size={18} color="#DC2626" />
-              </View>
-              <View style={styles.settingsActionTextWrap}>
-                <Text style={styles.settingsDangerTitle}>
-                  {isLoggingOut ? "Déconnexion..." : "Se déconnecter"}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
 
       {/* Modal modifier infos */}
       <Modal
@@ -704,9 +668,9 @@ export default function ProfileScreen() {
         animationType="fade"
         onRequestClose={onCloseEditUser}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={onCloseEditUser}>
+        <Pressable style={modalBackdropStyle} onPress={onCloseEditUser}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(event) => event.stopPropagation()}
           >
             <ScrollView
@@ -714,9 +678,14 @@ export default function ProfileScreen() {
               contentContainerStyle={styles.editUserForm}
               keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.settingsTitle}>Modifier mes infos</Text>
+              <View style={styles.modalHeading}>
+                <Text style={styles.settingsTitle}>Modifier mes infos</Text>
+                <TouchableOpacity onPress={onCloseEditUser} disabled={editUserSaving} style={styles.modalClose} accessibilityRole="button" accessibilityLabel="Fermer la modification du profil">
+                  <Ionicons name="close" size={22} color={palette.ink} />
+                </TouchableOpacity>
+              </View>
               <Text style={styles.settingsSubtitle}>
-                Mets à jour ton prénom, ton nom et ton email.
+                Mets à jour ton prénom, ton nom, ton pseudo et ton email.
               </Text>
 
               <View style={styles.editField}>
@@ -810,9 +779,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -895,9 +864,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -982,9 +951,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -1021,9 +990,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -1172,9 +1141,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -1262,9 +1231,9 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={closeModal}
       >
-        <Pressable style={styles.settingsBackdrop} onPress={closeModal}>
+        <Pressable style={modalBackdropStyle} onPress={closeModal}>
           <Pressable
-            style={styles.settingsSheet}
+            style={modalSheetStyle}
             onPress={(e) => e.stopPropagation()}
           >
             <View
@@ -1344,9 +1313,9 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#FFF7EC" },
-  scroll: { flex: 1, backgroundColor: "#FFF7EC" },
-  content: { flexGrow: 1, paddingBottom: 110 },
+  container: { flex: 1, backgroundColor: palette.background },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, padding: 20, paddingBottom: 32 },
   loadingContainer: {
     flex: 1,
     backgroundColor: "#FFF7EC",
@@ -1355,87 +1324,67 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   loadingText: { color: "#475569", fontSize: 14, fontWeight: "600" },
-  hero: {
-    paddingHorizontal: 16,
-    paddingTop: 70,
-    paddingBottom: 82,
-    borderBottomLeftRadius: 34,
-    borderBottomRightRadius: 34,
-  },
+  profileContent: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', gap: 20 },
+  profileContentWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  identityCard: { backgroundColor: palette.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: palette.border, padding: 20, gap: 20, ...shadow.soft },
+  identityCardWide: { width: 340 },
+  editProfileButton: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: palette.primarySoft },
+  editProfileButtonText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: palette.primaryDark },
 
-  webSheet: {
-    width: "100%",
-    maxWidth: 1100,
-    alignSelf: "center",
-  },
-
-  settingsIconButton: {
+  logoutIconButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
-    alignSelf: "flex-start",
-    marginTop: 4,
     backgroundColor: "rgba(255,255,255,0.16)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.25)",
   },
   identityRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: palette.primarySoft, alignItems: 'center', justifyContent: 'center' },
   avatarRing: {
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: "rgba(255,255,255,0.28)",
+    backgroundColor: palette.primaryTint,
     justifyContent: "center",
     alignItems: "center",
   },
-  avatar: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: "#FFF",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  identityTextWrap: { flex: 1, gap: 2 },
-  name: { fontSize: 28, fontWeight: "800", letterSpacing: -0.5, color: "#FFF" },
-  subText: { fontSize: 13, color: "rgba(255,255,255,0.9)", fontWeight: "600" },
+  identityTextWrap: { flex: 1, minWidth: 0, gap: 5 },
+  name: { fontSize: 23, fontWeight: "800", letterSpacing: -0.5, color: palette.ink },
+  subText: { fontSize: 13, lineHeight: 20, color: palette.textMuted, flexShrink: 1 },
   locationRow: {
-    marginTop: 12,
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(255,255,255,0.16)",
+    backgroundColor: palette.primarySoft,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
     maxWidth: "100%",
   },
-  locationText: { color: "#FFF", fontSize: 12, fontWeight: "700" },
+  locationText: { flexShrink: 1, color: palette.primaryDark, fontSize: 12, fontWeight: "700" },
   sheet: {
-    marginTop: -48,
-    marginHorizontal: 14,
-    borderRadius: 28,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    backgroundColor: "#FFF",
+    flex: 1,
+    minWidth: 0,
+    borderRadius: radius.xl,
+    padding: 20,
+    backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: "#F1E5D5",
-    shadowColor: "#7A4800",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.1,
-    shadowRadius: 18,
-    elevation: 5,
+    ...shadow.soft,
   },
   sheetTitle: {
     fontSize: 19,
     fontWeight: "900",
     color: "#0F172A",
     paddingHorizontal: 6,
-    paddingVertical: 10,
+    paddingTop: 4,
+    paddingBottom: 6,
   },
+  sheetSubtitle: { paddingHorizontal: 6, paddingBottom: 16, fontSize: 13, color: palette.textMuted },
   infoRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1468,9 +1417,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   editButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     backgroundColor: "rgba(255,122,0,0.12)",
     alignItems: "center",
     justifyContent: "center",
@@ -1488,31 +1437,37 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 28,
     gap: 12,
+    width: '100%',
+    maxHeight: '90%',
   },
+  modalBackdropDesktop: { justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalSheetDesktop: { maxWidth: 520, borderRadius: radius.xl, padding: 24, ...shadow.lifted },
+  modalHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 },
+  modalClose: { width: 40, height: 40, borderRadius: 20, backgroundColor: palette.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   settingsTitle: { fontSize: 20, fontWeight: "900", color: "#0F172A" },
   settingsSubtitle: { fontSize: 13, color: "#475569", lineHeight: 18 },
   settingsAction: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderRadius: 18,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: "#F1E5D5",
-    backgroundColor: "#FFFDF8",
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    backgroundColor: palette.surface,
+    minHeight: 72,
+    padding: 16,
   },
   settingsDangerAction: { borderColor: "#F4D2D2", backgroundColor: "#FFF9F9" },
   settingsActionIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255,122,0,0.14)",
   },
   settingsDangerIcon: { backgroundColor: "rgba(220,38,38,0.12)" },
-  settingsActionTextWrap: { flex: 1, gap: 2 },
+  settingsActionTextWrap: { flex: 1, minWidth: 0, gap: 4 },
   settingsActionTitle: { fontSize: 14, fontWeight: "800", color: "#0F172A" },
   settingsDangerTitle: { fontSize: 14, fontWeight: "800", color: "#B91C1C" },
   settingsActionSub: { fontSize: 12, color: "#64748B" },
@@ -1543,7 +1498,7 @@ const styles = StyleSheet.create({
   editAction: {
     flex: 1,
     minHeight: 48,
-    borderRadius: 999,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
   },

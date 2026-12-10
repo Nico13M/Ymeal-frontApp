@@ -12,7 +12,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -20,6 +19,7 @@ type TrendingSectionProps = {
   recipes: TrendingRecipeItem[];
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
   numColumns: number;
   isDesktop: boolean;
   isTablet: boolean;
@@ -30,6 +30,7 @@ type TrendingSectionProps = {
 };
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
+  { value: 'trending', label: 'Tendances' },
   { value: 'ratings_count_desc', label: "Plus d'avis" },
   { value: 'average_rating_desc', label: 'Mieux notées' },
   { value: 'created_at_desc', label: 'Récentes' },
@@ -47,6 +48,7 @@ export default function TrendingSection({
   recipes,
   loading,
   error,
+  onRetry,
   numColumns,
   isMobile,
   getRatingsCount,
@@ -54,15 +56,16 @@ export default function TrendingSection({
   formatAverageRating,
 }: TrendingSectionProps) {
   const router = useRouter();
-  const [sortBy, setSortBy] = useState<SortOption>('ratings_count_desc');
+  const [sortBy, setSortBy] = useState<SortOption>('trending');
 
   // ── Carrousel : flèches pour faire défiler les recettes ──
   const CARD_STEP = 252; // largeur d'une carte (240) + espacement (12)
-  const carouselRef = useRef<ScrollView>(null);
-  const { width: screenWidth } = useWindowDimensions();
+  const carouselRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
   const [scrollX, setScrollX] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
-  const maxScroll = Math.max(0, contentWidth - screenWidth);
+  const maxScroll = Math.max(0, contentWidth - viewportWidth);
+  const columns = Math.max(numColumns, 2);
   const canPrev = scrollX > 4;
   const canNext = scrollX < maxScroll - 4;
   const onCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => setScrollX(e.nativeEvent.contentOffset.x);
@@ -73,6 +76,7 @@ export default function TrendingSection({
 
   const sorted = useMemo(() => {
     const items = [...recipes];
+    if (sortBy === 'trending') return items;
     items.sort((a, b) => {
       if (sortBy === 'ratings_count_desc') return getRatingsCount(b) - getRatingsCount(a);
       if (sortBy === 'average_rating_desc') return getAverageRating(b) - getAverageRating(a);
@@ -133,16 +137,20 @@ export default function TrendingSection({
       ) : error ? (
         <View style={styles.state}>
           <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={onRetry} accessibilityRole="button">
+            <Text style={styles.seeAllText}>Réessayer</Text>
+          </TouchableOpacity>
         </View>
       ) : sorted.length === 0 ? (
         <View style={styles.state}>
-          <Text style={styles.emptyText}>Pas encore de tendance cette semaine.</Text>
+          <Text style={styles.emptyText}>Aucune recette tendance pour le moment.</Text>
         </View>
       ) : isMobile ? (
         // Carrousel horizontal sur mobile, avec flèches de défilement
         <View>
         <ScrollView
           ref={carouselRef}
+          onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
           onScroll={onCarouselScroll}
           scrollEventThrottle={16}
           onContentSizeChange={(w) => setContentWidth(w)}
@@ -184,9 +192,11 @@ export default function TrendingSection({
       ) : (
         // Grille sur tablette / desktop
         <View style={styles.grid}>
-          {sorted.map((item, i) =>
-            renderCard(item, i, `${100 / Math.max(numColumns, 2) - 2}%` as `${number}%`),
-          )}
+          {sorted.map((item, i) => (
+            <View key={item.id} style={[styles.gridCell, { width: `${100 / columns}%` }]}>
+              {renderCard(item, i, '100%')}
+            </View>
+          ))}
         </View>
       )}
     </View>
@@ -240,12 +250,14 @@ const styles = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#E5D5BF' },
   dotOn: { width: 16, backgroundColor: palette.primary },
   grid: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 16,
-    paddingHorizontal: 20,
+    paddingHorizontal: 12,
   },
+  gridCell: { padding: 8, minWidth: 0 },
   state: { paddingVertical: 30, alignItems: 'center', paddingHorizontal: 20 },
   errorText: { color: palette.danger, fontWeight: '600' },
+  retryButton: { marginTop: 12, paddingHorizontal: 18, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: palette.primarySoft },
   emptyText: { color: palette.textMuted },
 });

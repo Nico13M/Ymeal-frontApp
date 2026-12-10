@@ -1,4 +1,6 @@
 import { ApiError, apiRequest } from "@/src/lib/api";
+import { normalizeTrendingRecipes } from "@/src/lib/trendingRecipes";
+import { withCuisinePreferences } from "@/src/lib/cuisine-preferences";
 import { getCsrfToken, getSession } from "./auth";
 import { applyFavoriteOverrides, setFavoriteState } from "@/src/lib/favoritesStore";
 import { rememberAiRecipe } from "@/src/lib/aiRecipes";
@@ -150,7 +152,7 @@ export type RecipePredictionResponse = {
 };
 
 export type TrendingRecipesResult = {
-  window: {
+  window?: {
     days: number;
     since: string;
   };
@@ -254,17 +256,16 @@ export async function searchRecipes(params: {
 
 export async function getTrendingRecipes(): Promise<TrendingRecipesResult> {
   try {
-    const { token, userId } = await getToken();
-    const data = await apiRequest<TrendingRecipesResult>(
+    const { token } = await getToken();
+    const data = await apiRequest<unknown>(
       "/admin/recipes/trending",
       {
         method: "GET",
         token,
         credentials: "include",
-        headers: buildHeaders(userId),
       },
     );
-    return data;
+    return normalizeTrendingRecipes(data);
   } catch (error) {
     console.error(
       "[RECIPES] ❌ getTrendingRecipes:",

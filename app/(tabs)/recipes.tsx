@@ -19,10 +19,10 @@ import { MAX_CONTENT_WIDTH, palette, radius, shadow } from "@/constants/design";
 import { getRecipePrice, PRICE_BANDS, type PriceBand } from "@/src/lib/recipePrice";
 import { notify } from "@/src/lib/notify";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "expo-router";
 import { translateDifficulty } from "@/constants/recipePresentation";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -759,7 +759,7 @@ export default function RecipesScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar backgroundColor={palette.primary} barStyle="light-content" />
+      <StatusBar barStyle="light-content" />
 
       {/* HEADER */}
       <ScreenHeader

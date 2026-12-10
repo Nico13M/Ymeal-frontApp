@@ -15,7 +15,7 @@ import {
   type RecipeMinimal,
 } from "@/src/services/recipes";
 import { Ionicons } from "@expo/vector-icons";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -164,7 +164,7 @@ export default function FavoritesView({ showBack = false }: { showBack?: boolean
 
   return (
     <View style={styles.container}>
-      <StatusBar backgroundColor={palette.primary} barStyle="light-content" />
+      <StatusBar barStyle="light-content" />
       <ScreenHeader
         title="Mes Favoris"
         subtitle={

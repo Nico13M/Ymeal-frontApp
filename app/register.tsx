@@ -1,4 +1,5 @@
 import AuthLayout from "@/components/auth/AuthLayout";
+import PasswordVisibilityButton from "@/components/auth/PasswordVisibilityButton";
 import { authFormStyles as formStyles } from "@/components/auth/formStyles";
 import InputField from "@/components/ui/InputField";
 import PrimaryButton from "@/components/ui/PrimaryButton";
@@ -48,7 +49,6 @@ export default function InscriptionScreen() {
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const validation = validateRegistration({ firstName, lastName, nickname, email, password, confirmation: confirm });
   const canSubmit = !loading && validation.isValid;
@@ -85,7 +85,7 @@ export default function InscriptionScreen() {
         password,
       });
       const session = maybeSession ?? await loginRequest({ email: trimmedEmail, password });
-      await saveSession(session).catch(() => undefined);
+      await saveSession(session);
       await AsyncStorage.setItem(STORAGE_KEYS.accountProfile, JSON.stringify({
         id: resolveUserId(session.user),
         firstName: trimmedFirstname,
@@ -218,14 +218,12 @@ export default function InscriptionScreen() {
                   importantForAutofill="yes"
                   editable={!loading}
                   trailing={(
-                    <TouchableOpacity
-                      style={formStyles.eyeButton}
+                    <PasswordVisibilityButton
+                      visible={showPassword}
                       onPress={() => setShowPassword((value) => !value)}
-                      accessibilityRole="button"
-                      accessibilityLabel={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                    >
-                      <Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={22} color={COLORS.sub} />
-                    </TouchableOpacity>
+                      disabled={loading}
+                      bothFields
+                    />
                   )}
                 />
               </View>
@@ -240,7 +238,7 @@ export default function InscriptionScreen() {
                   onChangeText={change(setConfirm)}
                   placeholder="••••••••"
                   accessibilityLabel="Confirmer le mot de passe"
-                  secureTextEntry={!showConfirmPassword}
+                  secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
                   textContentType="newPassword"
@@ -250,14 +248,12 @@ export default function InscriptionScreen() {
                   onSubmitEditing={() => { if (canSubmit) void onContinue(); }}
                   editable={!loading}
                   trailing={(
-                    <TouchableOpacity
-                      style={formStyles.eyeButton}
-                      onPress={() => setShowConfirmPassword((value) => !value)}
-                      accessibilityRole="button"
-                      accessibilityLabel={showConfirmPassword ? "Masquer la confirmation" : "Afficher la confirmation"}
-                    >
-                      <Ionicons name={showConfirmPassword ? "eye-off-outline" : "eye-outline"} size={22} color={COLORS.sub} />
-                    </TouchableOpacity>
+                    <PasswordVisibilityButton
+                      visible={showPassword}
+                      onPress={() => setShowPassword((value) => !value)}
+                      disabled={loading}
+                      bothFields
+                    />
                   )}
                 />
               </View>

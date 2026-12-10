@@ -1,8 +1,8 @@
 import AuthLayout from "@/components/auth/AuthLayout";
+import PasswordVisibilityButton from "@/components/auth/PasswordVisibilityButton";
 import { authFormStyles as styles } from "@/components/auth/formStyles";
 import InputField from "@/components/ui/InputField";
 import PrimaryButton from "@/components/ui/PrimaryButton";
-import { COLORS } from "@/constants/profileConfig";
 import { STORAGE_KEYS } from "@/constants/storage";
 import useRateLimit from "@/src/hooks/useRateLimit";
 import { ApiError, getHumanErrorMessage } from "@/src/lib/api";
@@ -103,7 +103,7 @@ export default function ConnexionScreen() {
         password,
       });
 
-      await saveSession(session).catch(() => undefined);
+      await saveSession(session);
 
       const existing = parseStoredAccount(await AsyncStorage.getItem(STORAGE_KEYS.accountProfile));
       const sessionUser = (session.user ?? {}) as Record<string, unknown>;
@@ -232,14 +232,11 @@ export default function ConnexionScreen() {
             editable={!isSubmitting}
             style={styles.input}
             trailing={(
-              <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
-                style={styles.eyeButton}
-                accessibilityRole="button"
-                accessibilityLabel={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-              >
-                <Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={22} color={COLORS.sub} />
-              </TouchableOpacity>
+              <PasswordVisibilityButton
+                visible={showPassword}
+                onPress={() => setShowPassword((value) => !value)}
+                disabled={isSubmitting}
+              />
             )}
           />
         </View>
