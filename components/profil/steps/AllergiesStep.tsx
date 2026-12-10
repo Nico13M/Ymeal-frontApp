@@ -6,10 +6,8 @@ import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 type Props = {
-  allergies: string[];
+  allergies: string[];          // noms sélectionnés
   toggleAllergy: (name: string) => void;
-  noAllergiesSelected: boolean;
-  onToggleNoAllergies: () => void;
   availableAllergies: ReferenceItem[];
   isLoading?: boolean;
   styles: any;
@@ -23,22 +21,10 @@ const ALLERGY_ICONS: Record<string, keyof typeof MaterialCommunityIcons.glyphMap
 };
 
 function AllergyIcon({ name }: { name: string }) {
-  const normalizedName = name
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+  const normalizedName = name.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
   if (normalizedName === "fruits de mer") {
-    return (
-      <FontAwesome6
-        name="shrimp"
-        solid
-        size={26}
-        color={COLORS.orange}
-        accessible={false}
-      />
-    );
+    return <FontAwesome6 name="shrimp" solid size={26} color={COLORS.orange} accessible={false} />;
   }
 
   return (
@@ -54,8 +40,6 @@ function AllergyIcon({ name }: { name: string }) {
 export default function AllergiesStep({
   allergies,
   toggleAllergy,
-  noAllergiesSelected,
-  onToggleNoAllergies,
   availableAllergies,
   isLoading = false,
   styles,
@@ -73,16 +57,9 @@ export default function AllergiesStep({
       {isLoading ? (
         <ActivityIndicator color={COLORS.orange} style={{ marginTop: 24 }} />
       ) : (
-        <View
-          style={[
-            styles.grid,
-            isWebDesktop && styles.gridDesktop,
-            isWebDesktop && allergyStyles.gridDesktop,
-          ]}
-        >
+        <View style={[styles.grid, isWebDesktop && styles.gridDesktop, isWebDesktop && allergyStyles.gridDesktop]}>
           {availableAllergies.map((a) => {
             const selected = allergies.includes(a.name);
-
             return (
               <Pressable
                 key={a.id}
@@ -96,16 +73,9 @@ export default function AllergiesStep({
                 ]}
               >
                 {selected && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={20}
-                    color={COLORS.orange}
-                    style={styles.tileCheck}
-                  />
+                  <Ionicons name="checkmark-circle" size={20} color={COLORS.orange} style={styles.tileCheck} />
                 )}
-
                 <AllergyIcon name={a.name} />
-
                 <Text
                   style={[
                     styles.tileText,
@@ -117,55 +87,14 @@ export default function AllergiesStep({
               </Pressable>
             );
           })}
-
-          {/* Nouvelle case : aucune allergie */}
-          <Pressable
-            onPress={onToggleNoAllergies}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: noAllergiesSelected }}
-            style={[
-              styles.tile,
-              isWebDesktop && styles.tileDesktop,
-              noAllergiesSelected && styles.tileSelected,
-            ]}
-          >
-            {noAllergiesSelected && (
-              <Ionicons
-                name="checkmark-circle"
-                size={20}
-                color={COLORS.orange}
-                style={styles.tileCheck}
-              />
-            )}
-
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={28}
-              color={COLORS.orange}
-            />
-
-            <Text
-              style={[
-                styles.tileText,
-                noAllergiesSelected && styles.tileTextSelected,
-              ]}
-            >
-              Je n'ai aucune allergie
-            </Text>
-          </Pressable>
         </View>
       )}
 
       {!isLoading && (
-        <Text
-          style={styles.selectionSummary}
-          accessibilityLiveRegion="polite"
-        >
-          {noAllergiesSelected
-            ? "Aucune allergie déclarée"
-            : allergies.length > 0
-              ? `${allergies.length} allergie${allergies.length > 1 ? "s" : ""} sélectionnée${allergies.length > 1 ? "s" : ""}`
-              : "Sélectionne tes allergies ou indique que tu n'en as aucune."}
+        <Text style={styles.selectionSummary} accessibilityLiveRegion="polite">
+          {allergies.length > 0
+            ? `${allergies.length} allergie${allergies.length > 1 ? "s" : ""} sélectionnée${allergies.length > 1 ? "s" : ""}`
+            : "Aucune allergie ? Tu peux continuer sans sélection."}
         </Text>
       )}
     </>

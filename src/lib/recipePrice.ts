@@ -195,20 +195,7 @@ type RecipeLike = {
   estimated_price?: unknown;
   nutrition?: { ingredients?: PriceInput[] | null } | null;
   ingredients?: PriceInput[] | null;
-  description?: string | null;
 };
-
-/** « Prix estimé : 6,50 € » ou « ~ 7 € » → 6.5 (prix total de la recette). */
-function parseDescriptionPrice(description?: string | null): number | null {
-  if (!description) return null;
-  const line = description.match(/Prix estim[ée]+\s*:\s*([^\n]+)/i)?.[1];
-  if (!line) return null;
-  const values = Array.from(line.matchAll(/(\d+(?:[.,]\d+)?)/g)).map((m) => parseFloat(m[1].replace(",", ".")));
-  if (!values.length) return null;
-  // « 6 – 8 € » : on garde la moyenne
-  const value = values.slice(0, 2).reduce((a, b) => a + b, 0) / Math.min(2, values.length);
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
 
 /** Prix moyen d'une recette (null si aucun ingrédient exploitable). */
 export function getRecipePrice(recipe: RecipeLike | null | undefined): RecipePrice | null {
@@ -224,11 +211,7 @@ export function getRecipePrice(recipe: RecipeLike | null | undefined): RecipePri
   }
 
   const ingredients = recipe.nutrition?.ingredients ?? recipe.ingredients ?? [];
-  if (!ingredients || ingredients.length === 0) {
-    // Recette IA : prix total écrit dans la description (« 💰 Prix estimé : 6,50 € »)
-    const fromText = parseDescriptionPrice(recipe.description);
-    return fromText ? { total: fromText, perServing: fromText / servings, servings, estimated: true } : null;
-  }
+  if (!ingredients || ingredients.length === 0) return null;
 
   const total = ingredients.reduce((sum, ing) => sum + estimateIngredientCost(ing), 0);
   if (total <= 0) return null;

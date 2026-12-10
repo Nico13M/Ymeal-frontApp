@@ -1,8 +1,7 @@
 import useRequireAuth from "@/src/hooks/useRequireAuth";
 import { getFullFridgeInventory } from "@/src/services/fridgeInventory";
 import { applyFavoriteOverrides, subscribeFavorites } from "@/src/lib/favoritesStore";
-import { ingredientMatches, sameIngredient } from "@/src/lib/ingredientName";
-import { isAiRecipe, loadAiRecipeIds } from "@/src/lib/aiRecipes";
+import { sameIngredient } from "@/src/lib/ingredientName";
 import {
   addToFavorites,
   generateAiRecipe,
@@ -64,12 +63,6 @@ const EMOJI_MAP: Record<string, string> = {
 type TimeFilter = "15" | "30" | "60" | "60+";
 type RatingFilter = "3" | "4" | "4.5";
 type SortKey = "default" | "rating" | "fast" | "cheap" | "popular";
-type SourceFilter = "user" | "ai";
-
-const SOURCE_FILTERS: { key: SourceFilter; label: string }[] = [
-  { key: "user", label: "👩‍🍳 Faites maison" },
-  { key: "ai", label: "✨ Générées par l'IA" },
-];
 
 const TIME_FILTERS: { key: TimeFilter; label: string; test: (min: number) => boolean }[] = [
   { key: "15", label: "≤ 15 min", test: (m) => m <= 15 },
@@ -140,8 +133,6 @@ export default function RecipesScreen() {
   const [difficultyFilter, setDifficultyFilter] = useState<string | null>(null);
   const [priceFilter, setPriceFilter] = useState<PriceBand | null>(null);
   const [ratingFilter, setRatingFilter] = useState<RatingFilter | null>(null);
-  const [ingredientFilter, setIngredientFilter] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("default");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +180,7 @@ export default function RecipesScreen() {
       setLoading(true);
       setError(null);
       try {
-        const [data, favIds] = await Promise.all([getRecipes(), getFavoriteIds(), loadAiRecipeIds()]);
+        const [data, favIds] = await Promise.all([getRecipes(), getFavoriteIds()]);
         // Source de vérité : la liste des favoris ; à défaut, le champ is_favorited de chaque recette
         data.forEach((r) => {
           if (r.is_favorited) favIds.add(r.id);
@@ -208,15 +199,6 @@ export default function RecipesScreen() {
             favoritesCount: r.engagement?.favorites_count ?? r.favorites_count ?? 0,
             authorId: r.author?.id ?? null,
             isPublic: r.is_public !== false,
-            isAi: isAiRecipe(r),
-            // Ingrédients structurés, sinon lignes « - … » de la description (recettes IA)
-            ingredientNames: (r.nutrition?.ingredients ?? []).length
-              ? (r.nutrition?.ingredients ?? []).map((i) => i.name).filter(Boolean)
-              : (r.description ?? "")
-                  .split("\n")
-                  .filter((l) => /^\s*[-*•]\s+\S/.test(l))
-                  .map((l) => l.replace(/^\s*[-*•]\s+/, "").replace(/\s*[:(–-].*$/, "").trim())
-                  .filter(Boolean),
             ratingsCount: getRatingsCount(r),
             averageRating: getAverageRating(r),
             price: getRecipePrice(r),
@@ -250,13 +232,10 @@ export default function RecipesScreen() {
       .catch(() => setMyUserId(null));
   }, [checking, getRatingsCount, getAverageRating, reloadKey]);
 
-  const isMine = useCallback(
-    (r: RecipeListItem) => myUserId !== null && r.authorId != null && String(r.authorId) === myUserId,
-    [myUserId],
+  const myRecipes = useMemo(
+    () => (myUserId ? recipes.filter((r) => r.authorId != null && String(r.authorId) === myUserId) : []),
+    [recipes, myUserId],
   );
-  const myRecipes = useMemo(() => recipes.filter(isMine), [recipes, isMine]);
-  // « Explorer » : les recettes des autres uniquement (les miennes sont dans « Mes recettes »)
-  const explorerRecipes = useMemo(() => recipes.filter((r) => !isMine(r)), [recipes, isMine]);
 
   // Recherche transmise depuis l'accueil (/recipes?q=...)
   useEffect(() => {
@@ -292,10 +271,9 @@ export default function RecipesScreen() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, "fr"));
   }, [recipes]);
 
-  const activeFilterCount =
-    [dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter, sourceFilter, ingredientFilter.trim()].filter(
-      Boolean,
-    ).length + (sortKey !== "default" ? 1 : 0);
+  const activeFilterCount = [dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter].filter(
+    Boolean,
+  ).length + (sortKey !== "default" ? 1 : 0);
 
   const resetFilters = () => {
     setDietFilter(null);
@@ -303,29 +281,18 @@ export default function RecipesScreen() {
     setDifficultyFilter(null);
     setPriceFilter(null);
     setRatingFilter(null);
-    setIngredientFilter("");
-    setSourceFilter(null);
     setSortKey("default");
   };
 
-  const applyFilters = useCallback((source: RecipeListItem[]) => {
+  const filteredRecipes = useMemo(() => {
     const words = normalizeText(searchQuery).split(/\s+/).filter(Boolean);
-    const ingredientQuery = ingredientFilter.trim();
     const time = TIME_FILTERS.find((t) => t.key === timeFilter);
     const band = PRICE_BANDS.find((b) => b.key === priceFilter);
     const rating = RATING_FILTERS.find((r) => r.key === ratingFilter);
 
-    const list = source.filter((r) => {
+    const list = recipes.filter((r) => {
       const text = r.searchText ?? normalizeText(r.name);
       if (words.length && !words.every((w) => text.includes(w))) return false;
-      if (
-        ingredientQuery &&
-        !(r.ingredientNames ?? []).some((n) => ingredientMatches(n, ingredientQuery)) &&
-        !text.includes(normalizeText(ingredientQuery))
-      )
-        return false;
-      if (sourceFilter === "ai" && !r.isAi) return false;
-      if (sourceFilter === "user" && r.isAi) return false;
       if (dietFilter && !r.diets.includes(dietFilter)) return false;
       if (time && !time.test(r.totalTime)) return false;
       if (difficultyFilter && translateDifficulty(r.difficulty) !== difficultyFilter) return false;
@@ -341,27 +308,7 @@ export default function RecipesScreen() {
     if (sortKey === "cheap")
       sorted.sort((a, b) => (a.price?.perServing ?? Infinity) - (b.price?.perServing ?? Infinity));
     return sorted;
-  }, [searchQuery, ingredientFilter, sourceFilter, dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter, sortKey]);
-
-  const filteredRecipes = useMemo(() => applyFilters(explorerRecipes), [applyFilters, explorerRecipes]);
-  const filteredMine = useMemo(() => applyFilters(myRecipes), [applyFilters, myRecipes]);
-
-  // Ingrédients les plus fréquents (suggestions du filtre « Ingrédient »)
-  const topIngredients = useMemo(() => {
-    const counts = new Map<string, { name: string; n: number }>();
-    (mode === "mine" ? myRecipes : explorerRecipes).forEach((r) =>
-      (r.ingredientNames ?? []).forEach((name) => {
-        const key = normalizeText(name);
-        if (!key || key.length > 22) return;
-        const prev = counts.get(key);
-        counts.set(key, { name: prev?.name ?? name, n: (prev?.n ?? 0) + 1 });
-      }),
-    );
-    return Array.from(counts.values())
-      .sort((a, b) => b.n - a.n)
-      .slice(0, 8)
-      .map((c) => c.name);
-  }, [mode, myRecipes, explorerRecipes]);
+  }, [recipes, searchQuery, dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter, sortKey]);
 
   // Resynchronise les cœurs au retour sur l'onglet (ex. favori retiré depuis le détail ou Favoris)
   useFocusEffect(
@@ -438,7 +385,7 @@ export default function RecipesScreen() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, ingredientFilter, sourceFilter, dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter, sortKey]);
+  }, [searchQuery, dietFilter, timeFilter, difficultyFilter, priceFilter, ratingFilter, sortKey]);
 
   const handleAddIngredient = () => {
     if (ingredientInput.trim() === "") return;
@@ -458,18 +405,8 @@ export default function RecipesScreen() {
   // et on pré-sélectionne chaque produit.
   const [fridgeLoading, setFridgeLoading] = useState(false);
   const [fridgeReloadKey, setFridgeReloadKey] = useState(0);
-  // Produits du frigo actuellement chargés (pour les retirer quand on coupe le mode Frigo)
-  const fridgeItemsRef = useRef<{ name: string }[]>([]);
-  useEffect(() => {
-    fridgeItemsRef.current = fridgeItems;
-  }, [fridgeItems]);
   useEffect(() => {
     if (!useFrigo) {
-      // Mode Frigo désactivé : on retire les produits du frigo, on garde les ingrédients ajoutés à la main
-      const fromFridge = fridgeItemsRef.current;
-      if (fromFridge.length) {
-        setAddedIngredients((prev) => prev.filter((a) => !fromFridge.some((f) => sameIngredient(f.name, a.name))));
-      }
       setFridgeItems([]);
       return;
     }
@@ -485,11 +422,7 @@ export default function RecipesScreen() {
           selected: true,
         }));
         setFridgeItems(items);
-        // Produits du frigo + ingrédients déjà ajoutés à la main (sans doublon)
-        setAddedIngredients((prev) => [
-          ...items.map(({ name, emoji }) => ({ name, emoji })),
-          ...prev.filter((a) => !items.some((f) => sameIngredient(f.name, a.name))),
-        ]);
+        setAddedIngredients(items.map(({ name, emoji }) => ({ name, emoji })));
       } catch (err) {
         console.error("Erreur lors de la récupération du frigo :", err);
       } finally {
@@ -526,11 +459,7 @@ export default function RecipesScreen() {
 
   const setAllFridgeSelection = (selected: boolean) => {
     setFridgeItems((prev) => prev.map((fi) => ({ ...fi, selected })));
-    // On ne touche qu'aux produits du frigo : les ingrédients ajoutés à la main restent
-    setAddedIngredients((prev) => {
-      const manual = prev.filter((a) => !fridgeItems.some((f) => sameIngredient(f.name, a.name)));
-      return selected ? [...fridgeItems.map(({ name, emoji }) => ({ name, emoji })), ...manual] : manual;
-    });
+    setAddedIngredients(selected ? fridgeItems.map(({ name, emoji }) => ({ name, emoji })) : []);
   };
 
   const Selector = ({ label, options, current, setter }: any) => (
@@ -661,102 +590,6 @@ export default function RecipesScreen() {
     </View>
   );
 
-  const filterPanel =
-    showFilters ? (
-      <View style={styles.filterPanel}>
-        {/* Ingrédient : champ libre + suggestions */}
-        <View style={styles.filterGroup}>
-          <View style={styles.filterLabelRow}>
-            <Ionicons name="nutrition-outline" size={15} color={palette.primaryDark} />
-            <Text style={styles.filterLabel}>Ingrédient</Text>
-          </View>
-          <View style={styles.ingFilterInput}>
-            <Ionicons name="search" size={16} color={palette.textFaint} />
-            <TextInput
-              value={ingredientFilter}
-              onChangeText={setIngredientFilter}
-              placeholder="Ex : tomate, poulet…"
-              placeholderTextColor={palette.textFaint}
-              style={styles.ingFilterText}
-              returnKeyType="search"
-            />
-            {ingredientFilter.length > 0 && (
-              <TouchableOpacity onPress={() => setIngredientFilter("")} hitSlop={8}>
-                <Ionicons name="close-circle" size={18} color={palette.textFaint} />
-              </TouchableOpacity>
-            )}
-          </View>
-          {topIngredients.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChips}>
-              {topIngredients.map((name) => {
-                const on = sameIngredient(name, ingredientFilter);
-                return (
-                  <TouchableOpacity
-                    key={name}
-                    style={[styles.fChip, on && styles.fChipOn]}
-                    onPress={() => setIngredientFilter(on ? "" : name)}
-                  >
-                    <Text style={[styles.fChipText, on && styles.fChipTextOn]}>{name}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-        </View>
-        <FilterGroup
-          label="Origine"
-          icon="sparkles-outline"
-          options={SOURCE_FILTERS}
-          value={sourceFilter}
-          onChange={(v) => setSourceFilter(v as SourceFilter | null)}
-        />
-        {availableDiets.length > 0 && (
-          <FilterGroup
-            label="Régime"
-            icon="leaf-outline"
-            options={availableDiets.map((d) => ({ key: d, label: d }))}
-            value={dietFilter}
-            onChange={setDietFilter}
-          />
-        )}
-        <FilterGroup
-          label="Temps"
-          icon="time-outline"
-          options={TIME_FILTERS}
-          value={timeFilter}
-          onChange={(v) => setTimeFilter(v as TimeFilter | null)}
-        />
-        <FilterGroup
-          label="Difficulté"
-          icon="flame-outline"
-          options={DIFFICULTY_FILTERS.map((d) => ({ key: d, label: d }))}
-          value={difficultyFilter}
-          onChange={setDifficultyFilter}
-        />
-        <FilterGroup
-          label="Prix moyen"
-          icon="wallet-outline"
-          options={PRICE_BANDS}
-          value={priceFilter}
-          onChange={(v) => setPriceFilter(v as PriceBand | null)}
-        />
-        <FilterGroup
-          label="Avis"
-          icon="star-outline"
-          options={RATING_FILTERS}
-          value={ratingFilter}
-          onChange={(v) => setRatingFilter(v as RatingFilter | null)}
-        />
-        <FilterGroup
-          label="Trier par"
-          icon="swap-vertical-outline"
-          options={SORTS}
-          value={sortKey}
-          onChange={(v) => setSortKey((v as SortKey | null) ?? "default")}
-        />
-      </View>
-    ) : null;
-
   return (
     <View style={styles.container}>
       <StatusBar backgroundColor={palette.primary} barStyle="light-content" />
@@ -773,7 +606,7 @@ export default function RecipesScreen() {
         }
         scrollY={scrollY}
         collapsible={
-          mode === "all" || mode === "mine" ? (
+          mode === "all" ? (
           <View style={styles.searchRow}>
             <View style={styles.searchBarContainer}>
               <Ionicons name="search" size={20} color={palette.primaryDark} style={{ marginRight: 10 }} />
@@ -1118,15 +951,6 @@ export default function RecipesScreen() {
                 </TouchableOpacity>
               )}
 
-              {!savedRecipeId && (
-                <View style={styles.aiPrivateNote}>
-                  <Ionicons name="lock-closed-outline" size={13} color={palette.textMuted} />
-                  <Text style={styles.aiPrivateNoteText}>
-                    Enregistrée en privé dans « Mes recettes » (une recette IA ne peut pas être publique)
-                  </Text>
-                </View>
-              )}
-
               {saveError && (
                 <Text style={styles.saveErrorText}>{saveError}</Text>
               )}
@@ -1143,33 +967,8 @@ export default function RecipesScreen() {
       ) : mode === "mine" ? (
         <MyRecipesView
           onScroll={onScroll}
-          recipes={filteredMine}
-          totalCount={myRecipes.length}
+          recipes={myRecipes}
           loading={loading}
-          favoriteIds={favoriteIds}
-          onFavorite={toggleFavorite}
-          filtersHeader={
-            <View>
-              {filterPanel}
-              {(activeFilterCount > 0 || searchQuery.trim().length > 0) && (
-                <View style={styles.resultRow}>
-                  <Text style={styles.resultCount}>
-                    {filteredMine.length} / {myRecipes.length} recette{myRecipes.length > 1 ? "s" : ""}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => {
-                      resetFilters();
-                      setSearchQuery("");
-                    }}
-                    style={styles.resetBtn}
-                  >
-                    <Ionicons name="refresh" size={14} color={palette.primaryDark} />
-                    <Text style={styles.resetText}>Réinitialiser</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          }
           onOpen={(id) => router.push(`/recipe/${id}`)}
           onChanged={() => setReloadKey((k) => k + 1)}
         />
@@ -1240,7 +1039,54 @@ export default function RecipesScreen() {
                         </LinearGradient>
                       </TouchableOpacity>
                     )}
-                    {filterPanel}
+                    {showFilters && (
+                      <View style={styles.filterPanel}>
+                        {availableDiets.length > 0 && (
+                          <FilterGroup
+                            label="Régime"
+                            icon="leaf-outline"
+                            options={availableDiets.map((d) => ({ key: d, label: d }))}
+                            value={dietFilter}
+                            onChange={setDietFilter}
+                          />
+                        )}
+                        <FilterGroup
+                          label="Temps"
+                          icon="time-outline"
+                          options={TIME_FILTERS}
+                          value={timeFilter}
+                          onChange={(v) => setTimeFilter(v as TimeFilter | null)}
+                        />
+                        <FilterGroup
+                          label="Difficulté"
+                          icon="flame-outline"
+                          options={DIFFICULTY_FILTERS.map((d) => ({ key: d, label: d }))}
+                          value={difficultyFilter}
+                          onChange={setDifficultyFilter}
+                        />
+                        <FilterGroup
+                          label="Prix moyen"
+                          icon="wallet-outline"
+                          options={PRICE_BANDS}
+                          value={priceFilter}
+                          onChange={(v) => setPriceFilter(v as PriceBand | null)}
+                        />
+                        <FilterGroup
+                          label="Avis"
+                          icon="star-outline"
+                          options={RATING_FILTERS}
+                          value={ratingFilter}
+                          onChange={(v) => setRatingFilter(v as RatingFilter | null)}
+                        />
+                        <FilterGroup
+                          label="Trier par"
+                          icon="swap-vertical-outline"
+                          options={SORTS}
+                          value={sortKey}
+                          onChange={(v) => setSortKey((v as SortKey | null) ?? "default")}
+                        />
+                      </View>
+                    )}
                     <View style={styles.resultRow}>
                       <Text style={styles.resultCount}>
                         {filteredRecipes.length} recette{filteredRecipes.length > 1 ? "s" : ""}
@@ -1447,21 +1293,6 @@ const styles = StyleSheet.create({
     ...shadow.soft,
   },
   filterGroup: { gap: 8 },
-  aiPrivateNote: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, paddingHorizontal: 4 },
-  aiPrivateNoteText: { flex: 1, fontSize: 12, color: palette.textMuted },
-  ingFilterInput: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginHorizontal: 16,
-    paddingHorizontal: 12,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: palette.surfaceMuted,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  ingFilterText: { flex: 1, fontSize: 14, color: palette.ink, paddingVertical: 0 },
   filterLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16 },
   filterLabel: { fontSize: 13, fontWeight: "800", color: palette.ink },
   filterChips: { gap: 8, paddingHorizontal: 16 },
