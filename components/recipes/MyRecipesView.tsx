@@ -2,8 +2,8 @@ import RecipeEditorModal from "@/components/recipes/RecipeEditorModal";
 import StatusPopup, { type StatusKind } from "@/components/ui/StatusPopup";
 import type { RecipeListItem } from "@/components/recipes/RecipeListCard";
 import { brandGradient, MAX_CONTENT_WIDTH, palette, radius, shadow } from "@/constants/design";
-import { translateDifficulty } from "@/constants/recipePresentation";
-import { useRecipeImage } from "@/src/lib/recipeImage";
+import { RECIPE_IMAGE_FALLBACK, translateDifficulty } from "@/constants/recipePresentation";
+import { notify } from "@/src/lib/notify";
 import { formatEuro } from "@/src/lib/recipePrice";
 import { deleteMyRecipe } from "@/src/services/recipes";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,15 +23,7 @@ import {
 } from "react-native";
 
 type Props = {
-  /** recettes affichées (déjà filtrées) */
   recipes: RecipeListItem[];
-  /** nombre total de recettes du compte (avant filtres) */
-  totalCount?: number;
-  /** recettes en favori (bouton ♥ rapide) */
-  favoriteIds?: Set<number>;
-  onFavorite?: (id: number) => void;
-  /** filtres affichés au-dessus de la liste */
-  filtersHeader?: React.ReactNode;
   loading: boolean;
   onOpen: (id: number) => void;
   /** recharge la liste après ajout / modification / suppression */
@@ -52,18 +44,7 @@ function confirm(title: string, message: string, onYes: () => void) {
   ]);
 }
 
-export default function MyRecipesView({
-  recipes,
-  totalCount,
-  favoriteIds,
-  onFavorite,
-  filtersHeader,
-  loading,
-  onOpen,
-  onChanged,
-  onScroll,
-}: Props) {
-  const total = totalCount ?? recipes.length;
+export default function MyRecipesView({ recipes, loading, onOpen, onChanged, onScroll }: Props) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -109,7 +90,6 @@ export default function MyRecipesView({
         refreshing={loading}
         onRefresh={onChanged}
         ListHeaderComponent={
-          <View>
           <TouchableOpacity activeOpacity={0.9} onPress={openCreate} style={styles.createWrap}>
             <LinearGradient colors={["transparent", "transparent"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.create}>
               <View style={styles.createIcon}>
@@ -118,27 +98,59 @@ export default function MyRecipesView({
               <View style={{ flex: 1 }}>
                 <Text style={styles.createTitle}>Ajouter une recette</Text>
                 <Text style={styles.createSub}>
-                  {total > 0
-                    ? `${total} recette${total > 1 ? "s" : ""} liée${total > 1 ? "s" : ""} à ton compte`
+                  {recipes.length > 0
+                    ? `${recipes.length} recette${recipes.length > 1 ? "s" : ""} liée${recipes.length > 1 ? "s" : ""} à ton compte`
                     : "Elle sera liée à ton compte"}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={palette.primaryDark} />
             </LinearGradient>
           </TouchableOpacity>
-          {filtersHeader}
-          </View>
         }
         renderItem={({ item }) => (
-          <MyRecipeRow
-            item={item}
-            isFavorite={favoriteIds?.has(item.id) ?? false}
-            onFavorite={onFavorite ? () => onFavorite(item.id) : undefined}
-            onOpen={() => onOpen(item.id)}
-            onEdit={() => openEdit(item.id)}
-            onDelete={() => remove(item)}
-            deleting={deletingId === item.id}
-          />
+          <Pressable style={({ pressed }) => [styles.card, pressed && { opacity: 0.95 }]} onPress={() => onOpen(item.id)}>
+            <Image source={{ uri: item.image || RECIPE_IMAGE_FALLBACK }} style={styles.thumb} />
+            <View style={styles.cardBody}>
+              <View style={styles.badges}>
+                <View style={[styles.badge, item.isPublic ? styles.badgePublic : styles.badgePrivate]}>
+                  <Ionicons
+                    name={item.isPublic ? "globe-outline" : "lock-closed-outline"}
+                    size={11}
+                    color={item.isPublic ? "#1B7F3B" : palette.textMuted}
+                  />
+                  <Text style={[styles.badgeText, { color: item.isPublic ? "#1B7F3B" : palette.textMuted }]}>
+                    {item.isPublic ? "Publique" : "Privée"}
+                  </Text>
+                </View>
+                {item.dishType ? <Text style={styles.dish}>{item.dishType}</Text> : null}
+              </View>
+              <Text style={styles.title} numberOfLines={2}>
+                {item.name}
+              </Text>
+              <Text style={styles.meta} numberOfLines={1}>
+                {item.totalTime} min · {translateDifficulty(item.difficulty)}
+                {item.price ? ` · ≈ ${formatEuro(item.price.perServing)}/pers.` : ""}
+              </Text>
+              <View style={styles.actions}>
+                <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(item.id)}>
+                  <Ionicons name="create-outline" size={16} color={palette.primaryDark} />
+                  <Text style={styles.editText}>Modifier</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => remove(item)}
+                  disabled={deletingId === item.id}
+                  accessibilityLabel={`Supprimer ${item.name}`}
+                >
+                  {deletingId === item.id ? (
+                    <ActivityIndicator size="small" color={palette.danger} />
+                  ) : (
+                    <Ionicons name="trash-outline" size={16} color={palette.danger} />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Pressable>
         )}
         ListEmptyComponent={
           loading ? (
@@ -146,13 +158,9 @@ export default function MyRecipesView({
           ) : (
             <View style={styles.empty}>
               <Text style={{ fontSize: 44 }}>👩‍🍳</Text>
-              <Text style={styles.emptyTitle}>
-                {total > 0 ? "Aucune recette ne correspond" : "Aucune recette pour l'instant"}
-              </Text>
+              <Text style={styles.emptyTitle}>Aucune recette pour l'instant</Text>
               <Text style={styles.emptyText}>
-                {total > 0
-                  ? "Essaie un autre ingrédient ou retire quelques filtres."
-                  : "Ajoute tes propres recettes ou enregistre celles du Générateur IA : elles apparaîtront ici."}
+                Ajoute tes propres recettes ou enregistre celles du Générateur IA : elles apparaîtront ici.
               </Text>
             </View>
           )
@@ -190,85 +198,6 @@ export default function MyRecipesView({
   );
 }
 
-type RowProps = {
-  item: RecipeListItem;
-  isFavorite: boolean;
-  onFavorite?: () => void;
-  onOpen: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  deleting: boolean;
-};
-
-function MyRecipeRow({ item, isFavorite, onFavorite, onOpen, onEdit, onDelete, deleting }: RowProps) {
-  // Pas de photo (ex. recette IA) : image correspondant au nom
-  const cover = useRecipeImage(item.name, item.image);
-  return (
-    <Pressable style={({ pressed }) => [styles.card, pressed && { opacity: 0.95 }]} onPress={onOpen}>
-      <Image source={{ uri: cover }} style={styles.thumb} />
-      <View style={styles.cardBody}>
-        <View style={styles.badges}>
-          <View style={[styles.badge, item.isPublic ? styles.badgePublic : styles.badgePrivate]}>
-            <Ionicons
-              name={item.isPublic ? "globe-outline" : "lock-closed-outline"}
-              size={11}
-              color={item.isPublic ? "#1B7F3B" : palette.textMuted}
-            />
-            <Text style={[styles.badgeText, { color: item.isPublic ? "#1B7F3B" : palette.textMuted }]}>
-              {item.isPublic ? "Publique" : "Privée"}
-            </Text>
-          </View>
-          {item.isAi && (
-            <View style={[styles.badge, styles.badgeAi]}>
-              <Ionicons name="sparkles" size={11} color="#4F5612" />
-              <Text style={[styles.badgeText, { color: "#4F5612" }]}>IA</Text>
-            </View>
-          )}
-          {item.dishType ? (
-            <Text style={styles.dish} numberOfLines={1}>
-              {item.dishType}
-            </Text>
-          ) : null}
-        </View>
-        <Text style={styles.title} numberOfLines={2}>
-          {item.name}
-        </Text>
-        <Text style={styles.meta} numberOfLines={1}>
-          {item.totalTime} min · {translateDifficulty(item.difficulty)}
-          {item.price ? ` · ≈ ${formatEuro(item.price.perServing)}/pers.` : ""}
-        </Text>
-        <View style={styles.actions}>
-          <TouchableOpacity style={styles.editBtn} onPress={onEdit}>
-            <Ionicons name="create-outline" size={16} color={palette.primaryDark} />
-            <Text style={styles.editText}>Modifier</Text>
-          </TouchableOpacity>
-          {onFavorite && (
-            <TouchableOpacity
-              style={[styles.favBtn, isFavorite && styles.favBtnOn]}
-              onPress={onFavorite}
-              accessibilityLabel={isFavorite ? `Retirer ${item.name} des favoris` : `Ajouter ${item.name} aux favoris`}
-            >
-              <Ionicons name={isFavorite ? "heart" : "heart-outline"} size={17} color={isFavorite ? palette.heart : palette.textMuted} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            style={styles.deleteBtn}
-            onPress={onDelete}
-            disabled={deleting}
-            accessibilityLabel={`Supprimer ${item.name}`}
-          >
-            {deleting ? (
-              <ActivityIndicator size="small" color={palette.danger} />
-            ) : (
-              <Ionicons name="trash-outline" size={16} color={palette.danger} />
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   list: { padding: 16, paddingBottom: 40, width: "100%", maxWidth: Math.min(760, MAX_CONTENT_WIDTH), alignSelf: "center" },
   createWrap: { borderRadius: radius.lg, marginBottom: 16 },
@@ -290,18 +219,8 @@ const styles = StyleSheet.create({
   badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   badgePublic: { backgroundColor: palette.successSoft },
   badgePrivate: { backgroundColor: palette.surfaceMuted },
-  badgeAi: { backgroundColor: "#E5EA98" },
   badgeText: { fontSize: 11.5, fontWeight: "800" },
-  dish: { fontSize: 12, fontWeight: "700", color: palette.textMuted, flexShrink: 1 },
-  favBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: palette.surfaceMuted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  favBtnOn: { backgroundColor: "#FFE4EA" },
+  dish: { fontSize: 12, fontWeight: "700", color: palette.textMuted },
   title: { fontSize: 16, fontWeight: "800", color: palette.ink },
   meta: { fontSize: 12.5, color: palette.textMuted },
   actions: { flexDirection: "row", gap: 8, marginTop: 6 },
